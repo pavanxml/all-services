@@ -9,6 +9,7 @@ Base path `/v1`. Authenticated routes require `Authorization: Bearer <token>`. L
 | Authenticator | `GET /auth/factor`, `POST /auth/factor/setup`, `POST /auth/factor/confirm` |
 | Active visit | `GET /bookings/:id/tracking`, `POST /bookings/:id/tracking`, `DELETE /bookings/:id/tracking` |
 | Catalog and coverage | `GET /cities`, `GET /catalog/:city`, `PATCH /admin/coverage/:city` |
+| Shopping and food | `GET /market/:city/:channel`, `POST /orders` |
 | Bookings | `GET /bookings`, `POST /bookings`, `GET /bookings/:id`, `PATCH /bookings/:id/status`, `GET /events/bookings` |
 | Dispatch | `GET /admin/bookings/:id/assignees`, `GET /admin/assignees/:city`, `POST /worker/location`, `DELETE /worker/location`, `GET /bookings/:id/map` |
 | Organizations | `GET /organizations`, `POST /organizations` |
@@ -25,6 +26,24 @@ Booking state moves through `requested → assigned → accepted → in_progress
 The booking stream sends SSE records with a numeric event ID. Provide `Last-Event-ID` or `?after=<id>` to resume. Streams close periodically for reauthentication. Polling and read endpoints remain available after a disconnected stream.
 
 Razorpay test webhook requires the original signed JSON body, `X-Razorpay-Signature`, and `X-Razorpay-Event-Id`. The configured event is `payment_link.paid`. ONECARE verifies gateway amount and currency and deduplicates event IDs before generating the sandbox invoice preview.
+
+## Shopping and food
+
+`GET /market/hyderabad/shop` or `GET /market/hyderabad/food` returns items for one city and outlet. Each option includes its variant, price in paise including pilot GST, and available count. Only customers can submit orders. A sample request to `POST /orders` is shown below. Generate a fresh UUID for each new order and reuse it unchanged for retries.
+
+```json
+{
+  "cityId": "hyderabad",
+  "channel": "shop",
+  "address": "Example Lane, Hyderabad",
+  "pin": "500032",
+  "lines": [{"product": "kurta", "variant": "M", "quantity": 1}],
+  "expectedTotal": 89900,
+  "idempotencyKey": "9867d952-9ac7-457c-9221-08d02189ba07"
+}
+```
+
+An optional `location` uses the same coordinates as a visit. The API validates the city, PIN, radius, variants and stock. It prices up to 20 distinct product/variant pairs, each with 1–10 units. The expected total must match the server total. A conflict rolls back every stock change. The response is a booking with `order_lines`. Read it through `GET /bookings/:id`. The booking permissions, dispatch, tracking, notification and cancellation rules apply. Cancelling restores stock once. A successful order creates an unpaid pilot delivery. There is no merchant payout or external fulfilment.
 
 ## Two-step sign-in
 

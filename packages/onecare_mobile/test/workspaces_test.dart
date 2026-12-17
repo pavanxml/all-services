@@ -8,6 +8,7 @@ class Fixture extends OnecareApi {
   String status = 'requested';
   Data? sent;
   String? lastList;
+  Data? ordered;
   final service = <String, dynamic>{
     'category_id': 'repairs',
     'category_name': 'Appliance repair',
@@ -52,6 +53,31 @@ class Fixture extends OnecareApi {
     String method = 'GET',
     Data? body,
   }) async {
+    if (path.startsWith('/market/')) {
+      final food = path.endsWith('/food');
+      return <Data>[
+        {
+          'id': food ? 'dosa' : 'kurta',
+          'channel': food ? 'food' : 'shop',
+          'name': food ? 'Masala dosa' : 'Floral kurta',
+          'description': 'Sample item',
+          'department': food ? 'Meals' : 'Women',
+          'photo': 0,
+          'vegetarian': food,
+          'options': <Data>[
+            {
+              'variant': food ? '1 piece' : 'M',
+              'price': food ? 11900 : 89900,
+              'available': 2,
+            },
+          ],
+        },
+      ];
+    }
+    if (path == '/orders') {
+      ordered = body;
+      return <String, dynamic>{'reference': 'OC-TEST'};
+    }
     if (path.startsWith('/bookings?')) {
       lastList = path;
       return <String, dynamic>{
@@ -133,6 +159,64 @@ Future<void> login(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets(
+    'Shop and Food switch independently, retain variants and sign in for checkout',
+    (t) async {
+      final api = await start(t, Workspace.customer, width: 360);
+      await tap(t, byKey('tab-shop'));
+      await tap(t, byKey('product-kurta'));
+      await tap(t, byKey('market-add'));
+      expect(find.text('View basket (1)'), findsOneWidget);
+      await tap(t, byKey('tab-food'));
+      expect(byKey('view-basket'), findsNothing);
+      await tap(t, byKey('product-dosa'));
+      await tap(t, byKey('market-add'));
+      await tap(t, byKey('tab-shop'));
+      await tap(t, byKey('view-basket'));
+      await login(t);
+      expect(find.text('Shopping bag'), findsOneWidget);
+      expect(find.text('Floral kurta'), findsOneWidget);
+      expect(find.text('Masala dosa'), findsNothing);
+      await tap(t, byKey('place-order'));
+      expect(api.ordered, isNull);
+      await t.enterText(byKey('order-address'), 'Test Street, Hyderabad');
+      await tap(t, byKey('place-order'));
+      expect(api.ordered?['channel'], 'shop');
+      expect(api.ordered?['expectedTotal'], 89900);
+      expect(api.ordered?['lines'], [
+        {'product': 'kurta', 'variant': 'M', 'quantity': 1},
+      ]);
+      expect(find.text('Your bookings'), findsOneWidget);
+      await tap(t, find.text('Discover'));
+      await tap(t, byKey('tab-food'));
+      await tap(t, byKey('view-basket'));
+      expect(find.text('Food basket'), findsOneWidget);
+      await tap(t, find.byTooltip('Add one'));
+      await t.enterText(byKey('order-address'), 'Test Street, Hyderabad');
+      await tap(t, byKey('place-order'));
+      expect(api.ordered?['channel'], 'food');
+      expect(api.ordered?['expectedTotal'], 23800);
+    },
+  );
+  test(
+    'Market basket enforces stock and preserves retry key only for unchanged payloads',
+    () {
+      final basket = MarketBasket();
+      final item = <String, dynamic>{'id': 'dress'};
+      final option = <String, dynamic>{
+        'variant': 'M',
+        'price': 44900,
+        'available': 1,
+      };
+      expect(basket.adjust(item, option, 1), true);
+      expect(basket.adjust(item, option, 1), false);
+      final key = basket.orderKey({'lines': basket.orderLines});
+      expect(basket.orderKey({'lines': basket.orderLines}), key);
+      expect(basket.adjust(item, option, -1), true);
+      expect(basket.orderKey({'lines': basket.orderLines}), isNot(key));
+      expect(basket.total, 0);
+    },
+  );
   testWidgets(
     'Guest login preserves the Bookings destination and updates an open booking',
     (t) async {

@@ -110,12 +110,33 @@ class _VisitTrack extends StatelessWidget {
   final Data item;
   @override
   Widget build(BuildContext context) {
-    const steps = [
-      ('requested', Icons.event_note_rounded, 'Request received'),
-      ('assigned', Icons.person_outline_rounded, 'Professional assigned'),
-      ('accepted', Icons.check_circle_outline_rounded, 'Visit confirmed'),
-      ('in_progress', Icons.handyman_outlined, 'Service in progress'),
-      ('completed', Icons.task_alt_rounded, 'Service completed'),
+    final delivery = item['order_lines'] != null;
+    final steps = [
+      (
+        'requested',
+        Icons.event_note_rounded,
+        delivery ? 'Order placed' : 'Request received',
+      ),
+      (
+        'assigned',
+        Icons.person_outline_rounded,
+        delivery ? 'Courier assigned' : 'Professional assigned',
+      ),
+      (
+        'accepted',
+        Icons.check_circle_outline_rounded,
+        delivery ? 'Order accepted' : 'Visit confirmed',
+      ),
+      (
+        'in_progress',
+        delivery ? Icons.local_shipping_outlined : Icons.handyman_outlined,
+        delivery ? 'Out for delivery' : 'Service in progress',
+      ),
+      (
+        'completed',
+        Icons.task_alt_rounded,
+        delivery ? 'Delivered' : 'Service completed',
+      ),
     ];
     final index = steps.indexWhere((entry) => entry.$1 == item['status']);
     if (index < 0) return const SizedBox.shrink();

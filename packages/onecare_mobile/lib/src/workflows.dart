@@ -632,14 +632,21 @@ class _BookingDetailState extends State<BookingDetail> {
                     final pinned =
                         item['latitude'] != null && item['longitude'] != null;
                     final offerRoute = pinned && worker && status == 'assigned';
+                    final lines = (item['order_lines'] as List?)?.cast<Data>();
                     final liveVisit =
                         pinned &&
                         (worker || (customer && owner)) &&
                         (status == 'accepted' || status == 'in_progress');
                     final next = {
                       'assigned': ('accepted', 'Accept job'),
-                      'accepted': ('in_progress', 'Start service'),
-                      'in_progress': ('completed', 'Complete service'),
+                      'accepted': (
+                        'in_progress',
+                        lines == null ? 'Start service' : 'Out for delivery',
+                      ),
+                      'in_progress': (
+                        'completed',
+                        lines == null ? 'Complete service' : 'Mark delivered',
+                      ),
                     }[status];
                     return [
                       if (liveVisit) ...[
@@ -659,6 +666,47 @@ class _BookingDetailState extends State<BookingDetail> {
                         item,
                         caption: item['reference'] as String,
                       ),
+                      if (lines != null) ...[
+                        const SizedBox(height: 14),
+                        Tiles(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              strong(
+                                item['category_id'] == 'food'
+                                    ? 'ONECARE Kitchen'
+                                    : 'ONECARE Studio',
+                                size: 17,
+                              ),
+                              const Text(
+                                'Pilot order · No physical delivery',
+                                style: TextStyle(color: muted, fontSize: 12),
+                              ),
+                              for (final entry in lines)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          "${entry['quantity']} × ${entry['name']} · ${entry['variant']}",
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      strong(
+                                        inr(entry['quantity'] * entry['price']),
+                                        size: 14,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       if (status != 'cancelled') ...[
                         _VisitTrack(item),

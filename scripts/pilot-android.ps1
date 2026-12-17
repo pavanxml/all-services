@@ -3,7 +3,7 @@ param(
   [ValidateSet('customer','partner','employee','admin-mobile')]
   [string[]]$Applications = @('customer','partner','employee','admin-mobile'),
   [Parameter(Mandatory=$true)][int]$BuildNumber,
-  [string]$Version='1.0.3',
+  [string]$Version='1.1.0',
   [switch]$UseExistingBuild,
   [switch]$Upload,
   [string]$Device
@@ -60,7 +60,7 @@ foreach($target in $Applications){
   if ($Upload) {
     $registered=$apps.result | Where-Object {$_.appId -eq $ids[$target] -and $_.state -eq 'ACTIVE' -and $_.displayName -eq "ONECARE $role"}
     if(!$registered){throw "Firebase app mismatch for $target"}
-    $report=firebase.cmd appdistribution:distribute $apk --app $ids[$target] --project $project --non-interactive --release-notes "ONECARE Android ARM64 pilot $Version ($BuildNumber). Hosted API, authenticator security, OpenStreetMap and visit tracking. No real payments." --json
+    $report=firebase.cmd appdistribution:distribute $apk --app $ids[$target] --project $project --non-interactive --release-notes "ONECARE Android ARM64 pilot $Version ($BuildNumber). Services, Shop, Food and automatic visit routes. Sample catalogues only. No real payments or deliveries." --json
     if($LASTEXITCODE){throw "Distribution failed for $target"}
     $result=$report | ConvertFrom-Json
     if($result.status -ne 'success'){throw "Distribution unconfirmed for $target"}

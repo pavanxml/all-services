@@ -586,7 +586,7 @@ class _RoadScreenState extends State<_RoadScreen> {
                                     : worker
                                     ? 'Service address · ${demo ? 'Gachibowli' : 'customer pin'}'
                                     : widget.name ??
-                                          'Example employee · Home services',
+                                          'Example employee · ONECARE',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: muted,

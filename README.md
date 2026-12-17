@@ -1,10 +1,10 @@
 # ONECARE
 
-ONECARE is an India-focused essential services pilot with four independent Flutter apps and a private Next.js administration dashboard. All clients use one NestJS API and PostgreSQL database.
+ONECARE is an India-focused services, shopping and food delivery pilot with four independent Flutter apps and a private Next.js administration dashboard. All clients use one NestJS API and PostgreSQL database.
 
 | App | Workflow |
 | --- | --- |
-| Customer | Browse services by city, search, choose a PIN and appointment, book for home or business, follow progress, get support and view sandbox payment and GST records |
+| Customer | Switch between Services, Shop and Food. Book visits, choose sizes, filter dishes, review separate baskets, track orders and get support. |
 | Service Partner | Share a dispatch location, manage assigned jobs, submit a business profile and a private review PDF |
 | Employee | Share a dispatch location, view assignments, open directions, accept or start an assignment and record completion |
 | Admin mobile | View operations, dispatch bookings, review profiles and resolve support tickets |
@@ -13,6 +13,10 @@ ONECARE is an India-focused essential services pilot with four independent Flutt
 See the [architecture and checklist](docs/architecture.md), [API reference](docs/api.md), and [deployment and device setup](docs/deployment.md).
 
 ## Android pilot
+
+**Discover** has three tabs. **Services** offers appointments for individuals and businesses. **Shop** offers sized products and accessories. **Food** offers a menu with a vegetarian filter. Tap an item, choose its option and add to the basket. A separate basket for each city and tab survives navigation until checkout, sign-out or app restart. Add an optional map pin for tracking. Use **Bookings** for orders, receipts, support and cancellations.
+
+The two demonstration outlets have no external merchants, kitchen, logistics or real payment connection. A pilot order creates a real record in the selected database and reserves test stock. Use fictional addresses. All catalogue photos are illustrative. See [the pilot test record](docs/pilot-checks.md).
 
 The four mobile projects default to [the Singapore pilot API](https://onecare-pavanxml-api.onrender.com/v1/health). Use test data. Choose **Preview visit route** on the sign-in screen or under Account for a simulated Hyderabad drive. Switch between Customer and Employee, pause or scrub the route. No GPS or booking is needed for this preview.
 
@@ -27,7 +31,7 @@ Use Node 24, Flutter 3.44.4 and a PostgreSQL instance. The API applies schema mi
 3. Run `npm run dev:api` and `npm run dev:web` in separate terminals. Readiness is at `http://127.0.0.1:4100/v1/health`. The dashboard opens at `http://localhost:3000`.
 4. Run the Flutter app of your choice under `apps/customer`, `apps/partner`, `apps/employee` or `apps/admin-mobile`. For a loopback development run, use `adb reverse tcp:4100 tcp:4100` and `flutter run --dart-define=ONECARE_API_URL=http://127.0.0.1:4100`.
 
-The catalog starts with 19 configurable pilot offerings across 15 categories and three Indian cities. These prices, tax rates and opening coverage areas are pilot data.
+The pilot catalogue has 51 services across 31 categories, nine shopping products and nine dishes in Hyderabad, Bengaluru and Pune. Prices, taxes, stock and coverage are sample data.
 
 ## Verify
 

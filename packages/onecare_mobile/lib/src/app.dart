@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
 part 'customer.dart';
+part 'market.dart';
 part 'auth.dart';
 part 'design.dart';
 part 'location.dart';
@@ -180,6 +181,7 @@ class _ShellState extends State<_Shell> {
   Timer? reloadTimer;
   int selected = 0;
   String? selectedCity;
+  final baskets = <String, MarketBasket>{};
   final changes = ValueNotifier<int>(0);
   int revision = 0;
   Workspace get workspace => widget.workspace;
@@ -222,6 +224,7 @@ class _ShellState extends State<_Shell> {
     if (mounted) {
       setState(() {
         user = null;
+        baskets.clear();
         selected = 0;
       });
     }
@@ -270,6 +273,7 @@ class _ShellState extends State<_Shell> {
     final page = entries[selected].$2;
     final body = switch (page) {
       'Discover' => Discover(
+        baskets: baskets,
         api: api,
         actor: user,
         signIn: signIn,
@@ -365,6 +369,7 @@ class _ShellState extends State<_Shell> {
                 height: 68,
                 selectedIndex: selected,
                 onDestinationSelected: (value) async {
+                  ScaffoldMessenger.of(context).removeCurrentSnackBar();
                   if (user == null && value != 0 && !await signIn()) return;
                   if (!mounted) return;
                   setState(() => selected = value);

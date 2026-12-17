@@ -3,7 +3,7 @@
 ## No-cost hosted pilot
 
 1. Reuse the existing repository, Neon database and Render Free Docker web service. The pilot uses Singapore. Do not create another project or apply the full blueprint on top of an existing service.
-2. Apply ordered SQL migrations as the owner. The Render service uses the limited `onecare_api` role, verified TLS and `SCHEMA_MODE=verify`. Readiness checks require all five migrations. Keep the owner connection out of the web service.
+2. Apply ordered SQL migrations as the owner. The Render service uses the limited `onecare_api` role, verified TLS and `SCHEMA_MODE=verify`. Readiness checks require all seven migrations. For migration 007, grant the API role SELECT on market_items, market_stock and order_lines, UPDATE on market_stock.available, and INSERT on order_lines. Keep the owner connection out of the web service.
 3. Keep `DATABASE_URL` and a random `MFA_KEY` in the service environment. Back up the key securely before recreating a service. Replacing it without re-encryption breaks existing authenticators. Keep `PAYMENT_MODE=disabled` until all Razorpay test secrets are supplied. Hosted configuration rejects local simulated settlement.
 4. The current dashboard is served locally. Build with `NEXT_PUBLIC_API_URL=https://onecare-pavanxml-api.onrender.com` and serve the export on port 3000 using `node scripts/preview-mobile.mjs admin-web 3000`. Allow only the actual dashboard origins via `CORS_ORIGINS`. Native clients use HTTPS directly.
 5. On code changes check CI, deploy deliberately from the existing Render service, then verify health, capabilities and a scoped booking. Automatic backend deployment is off.

@@ -147,7 +147,11 @@ function Detail({ booking, token, close, changed }: {booking: Booking; token: st
     <div className="card-title"><div><p className="kicker">{booking.reference}</p><h2>{booking.service_name}</h2></div>
       <button className="small-button" aria-label="Close booking details" onClick={close}><X size={20}/></button></div>
     <Badge status={booking.status}/><dl><dt>Customer</dt><dd>{booking.customer_name}</dd><dt>Address</dt><dd>{booking.address}, {booking.city_name} {booking.pin}</dd>
-      <dt>Scheduled</dt><dd>{dateTime(booking.scheduled_at)} IST</dd><dt>Assignee</dt><dd>{booking.assigned_name ?? 'Unassigned'}</dd>
+      <dt>{booking.order_lines ? 'Placed' : 'Scheduled'}</dt><dd>{dateTime(booking.scheduled_at)} IST</dd><dt>Assignee</dt><dd>{booking.assigned_name ?? 'Unassigned'}</dd>
+      {booking.order_lines && <><dt>Pilot order</dt><dd>No physical delivery</dd>
+        {booking.order_lines.map(line => <div key={line.product + '/' + line.variant} style={{ display: 'contents' }}>
+          <dt>{line.quantity} × {line.name}</dt><dd>{line.variant} · {money(line.quantity * line.price)}</dd>
+        </div>)}</>}
       <dt>Total</dt><dd>{money(booking.total_paise)}</dd></dl>
     {booking.status === 'requested' && <label>Assign provider or employee<select value={assignee} onChange={(event) => setAssignee(event.target.value)}>
       <option value="">{roster.length ? 'Select assignee' : 'No eligible nearby assignees'}</option>{roster.map((person) => <option key={person.id} value={person.id}>

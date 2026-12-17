@@ -145,7 +145,7 @@ class _SignInState extends State<SignIn> {
       Workspace.customer => (
         Icons.home_rounded,
         signingUp
-            ? 'Book and track services for home or work.'
+            ? 'Book a service, shop or order food.'
             : 'Sign in to book services and track your visits.',
       ),
       Workspace.partner => (

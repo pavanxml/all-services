@@ -4,6 +4,7 @@ export type Booking = {
   id: string; reference: string; address: string; pin: string; city_id: string; city_name: string; customer_name: string;
   service_name: string; status: string; total_paise: number; version: number; scheduled_at: string;
   assigned_name: string | null; organization_name: string | null;
+  order_lines?: { product: string; name: string; quantity: number; variant: string; price: number }[] | null;
 };
 export type Summary = {
   days: number; openTickets: number; approvedPartners: number;

@@ -25,6 +25,9 @@ flutter:
     - assets/brand.webp
     - assets/neighbourhood.webp
     - assets/categories.webp
+    - assets/everyday.png
+    - assets/shop.png
+    - assets/food.png
     - assets/OFL.txt
     - assets/route-preview.json
   fonts:

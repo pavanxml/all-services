@@ -10,7 +10,9 @@ class Discover extends StatefulWidget {
     required this.account,
     required this.initialCity,
     required this.cityChanged,
+    required this.baskets,
   });
+  final Map<String, MarketBasket> baskets;
   final OnecareApi api;
   final Data? actor;
   final Future<bool> Function() signIn;
@@ -29,6 +31,7 @@ class _DiscoverState extends State<Discover> {
   final search = TextEditingController();
   bool allCategories = false;
   String query = '';
+  String channel = 'services';
   final scroll = ScrollController();
   final servicesKey = GlobalKey();
 
@@ -73,6 +76,8 @@ class _DiscoverState extends State<Discover> {
         widget.cityChanged(cityId!);
         scroll.jumpTo(0);
         catalog = widget.api.list('/catalog/$cityId');
+        query = '';
+        search.clear();
         category = null;
       });
     }
@@ -124,352 +129,452 @@ class _DiscoverState extends State<Discover> {
               .firstOrNull ??
           options.firstOrNull;
       if (city != null) catalog ??= widget.api.list('/catalog/${city['id']}');
+      final serviceMode = channel == 'services';
+      final basket = widget.baskets.putIfAbsent(
+        '${city?['id']}/$channel',
+        MarketBasket.new,
+      );
       return ColoredBox(
         color: Colors.white,
-        child: ListView(
-          controller: scroll,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        child: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 7),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xffd0f5ee), Color(0xffeafbec)],
-                ),
-              ),
-              child: Column(
+            Expanded(
+              child: ListView(
+                controller: scroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
-                  Row(
-                    children: [
-                      const Logo(size: 48),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: city == null
-                              ? null
-                              : () => pickCity(options, city['id'] as String),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'SERVICE LOCATION',
-                                style: TextStyle(
-                                  color: teal,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.1,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      city?['name'] as String? ?? 'Choose city',
-                                      style: const TextStyle(
-                                        fontSize: 18,
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 7),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xffd0f5ee), Color(0xffeafbec)],
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            const Logo(size: 48),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: city == null
+                                    ? null
+                                    : () => pickCity(
+                                        options,
+                                        city['id'] as String,
+                                      ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'YOUR LOCATION',
+                                      style: TextStyle(
+                                        color: teal,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.w800,
-                                        letterSpacing: -.5,
+                                        letterSpacing: 1.1,
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 20,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (widget.actor == null)
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: night,
-                            padding: const EdgeInsets.symmetric(horizontal: 13),
-                          ),
-                          onPressed: widget.signIn,
-                          icon: const Icon(
-                            Icons.person_outline_rounded,
-                            size: 18,
-                          ),
-                          label: const Text('Sign in'),
-                        )
-                      else
-                        IconButton(
-                          tooltip: 'Your account',
-                          onPressed: widget.account,
-                          icon: CircleAvatar(
-                            backgroundColor: night,
-                            child: strong(
-                              (widget.actor!['name'] as String).characters.first
-                                  .toUpperCase(),
-                              size: 17,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: softShadow,
-                    ),
-                    child: TextField(
-                      controller: search,
-                      key: const Key('service-search'),
-                      textInputAction: TextInputAction.search,
-                      onChanged: (value) {
-                        if (scroll.hasClients) scroll.jumpTo(0);
-                        setState(() {
-                          query = value.trim().toLowerCase();
-                          category = null;
-                        });
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'Search for cleaning, AC repair…',
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: Color(0xffcbe6df),
-                          ),
-                        ),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          color: teal,
-                        ),
-                        suffixIcon: query.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: 'Clear search',
-                                onPressed: clearSearch,
-                                icon: const Icon(Icons.close_rounded),
-                              ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (query.isEmpty)
-              Image.asset(
-                'assets/neighbourhood.webp',
-                package: 'onecare_mobile',
-                excludeFromSemantics: true,
-                fit: BoxFit.cover,
-                height: (MediaQuery.sizeOf(context).width * .39).clamp(
-                  116.0,
-                  198.0,
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: snapshot.hasError
-                  ? stateCard(
-                      snapshot.error.toString(),
-                      retry: () => setState(() {
-                        cities = widget.api.list('/cities');
-                      }),
-                    )
-                  : snapshot.hasData && city == null
-                  ? stateCard('No service cities are available yet.')
-                  : FutureBuilder<List<Data>>(
-                      key: ValueKey(city?['id']),
-                      future: catalog,
-                      builder: (context, results) {
-                        if (results.hasError) {
-                          return stateCard(
-                            results.error.toString(),
-                            retry: () => setState(() {
-                              catalog = widget.api.list(
-                                '/catalog/${city?['id']}',
-                              );
-                            }),
-                          );
-                        }
-                        if (!results.hasData) {
-                          return const LinearProgressIndicator();
-                        }
-                        final data = results.data!;
-                        final categories = {
-                          for (final item in data)
-                            item['category_id'] as String: item,
-                        };
-                        const top = [
-                          'cleaning',
-                          'repairs',
-                          'plumbing',
-                          'electrical',
-                          'carpentry',
-                          'pest',
-                          'painting',
-                          'moving',
-                        ];
-                        final order = [
-                          ...top.where(categories.containsKey),
-                          ...categories.keys.where((id) => !top.contains(id)),
-                        ];
-                        final shown = data
-                            .where(
-                              (item) =>
-                                  (category == null ||
-                                      item['category_id'] == category) &&
-                                  "${item['name']} ${item['category_name']}"
-                                      .toLowerCase()
-                                      .contains(query),
-                            )
-                            .toList();
-                        final large =
-                            MediaQuery.textScalerOf(context).scale(12) > 14;
-                        final cols = large
-                            ? 2
-                            : MediaQuery.sizeOf(context).width < 360
-                            ? 3
-                            : 4;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (query.isEmpty) ...[
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: strong('Explore services', size: 21),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => setState(
-                                      () => allCategories = !allCategories,
-                                    ),
-                                    child: Text(
-                                      allCategories ? 'Show less' : 'View all',
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              LayoutBuilder(
-                                builder: (context, box) => Wrap(
-                                  spacing: 8,
-                                  runSpacing: 13,
-                                  children: [
-                                    for (final id
-                                        in allCategories
-                                            ? order
-                                            : order.take(cols == 3 ? 6 : 8))
-                                      SizedBox(
-                                        width:
-                                            (box.maxWidth - 8 * (cols - 1)) /
-                                            cols,
-                                        child: Material(
-                                          color: category == id
-                                              ? seafoam
-                                              : Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                            17,
-                                          ),
-                                          child: InkWell(
-                                            key: Key('category-$id'),
-                                            borderRadius: BorderRadius.circular(
-                                              17,
-                                            ),
-                                            onTap: () => filter(id),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    vertical: 4,
-                                                  ),
-                                              child: Column(
-                                                children: [
-                                                  ServiceArt(
-                                                    id,
-                                                    size:
-                                                        (box.maxWidth /
-                                                                cols *
-                                                                .62)
-                                                            .clamp(48.0, 68.0),
-                                                  ),
-                                                  const SizedBox(height: 6),
-                                                  Text(
-                                                    categories[id]!['category_name']
-                                                        as String,
-                                                    textAlign: TextAlign.center,
-                                                    style: const TextStyle(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      letterSpacing: -.15,
-                                                      height: 1.22,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
+                                    const SizedBox(height: 2),
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            city?['name'] as String? ??
+                                                'Choose city',
+                                            style: const TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -.5,
                                             ),
                                           ),
                                         ),
-                                      ),
+                                        const SizedBox(width: 4),
+                                        const Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 20,
+                                        ),
+                                      ],
+                                    ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 19),
-                              const Divider(height: 1, color: line),
-                              const SizedBox(height: 10),
-                            ],
-                            Row(
-                              key: servicesKey,
-                              children: [
-                                Expanded(
-                                  child: strong(
-                                    query.isNotEmpty
-                                        ? 'Search results'
-                                        : category == null
-                                        ? 'Book a service'
-                                        : categories[category]?['category_name']
-                                                  as String? ??
-                                              'Services',
-                                    size: 21,
+                            ),
+                            if (widget.actor == null)
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: night,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
                                   ),
                                 ),
-                                if (category != null)
-                                  TextButton(
-                                    onPressed: clearSearch,
-                                    child: const Text('All services'),
-                                  )
-                                else
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                    ),
-                                    child: Text(
-                                      '${shown.length} services',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: muted,
-                                      ),
-                                    ),
+                                onPressed: widget.signIn,
+                                icon: const Icon(
+                                  Icons.person_outline_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Sign in'),
+                              )
+                            else
+                              IconButton(
+                                tooltip: 'Your account',
+                                onPressed: widget.account,
+                                icon: CircleAvatar(
+                                  backgroundColor: night,
+                                  child: strong(
+                                    (widget.actor!['name'] as String)
+                                        .characters
+                                        .first
+                                        .toUpperCase(),
+                                    size: 17,
+                                    color: Colors.white,
                                   ),
-                              ],
-                            ),
-                            if (shown.isEmpty)
-                              stateCard(
-                                'No services found. Try a different search.',
-                              ),
-                            for (final item in shown)
-                              _Offering(
-                                item: item,
-                                open: () => book(item, city!),
+                                ),
                               ),
                           ],
-                        );
-                      },
+                        ),
+                        const SizedBox(height: 13),
+                        _ChannelTabs(
+                          channel: channel,
+                          select: (id) {
+                            clearSearch();
+                            setState(() {
+                              channel = id;
+                              allCategories = false;
+                            });
+                          },
+                        ),
+                        const SizedBox(height: 11),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: softShadow,
+                          ),
+                          child: TextField(
+                            controller: search,
+                            key: const Key('service-search'),
+                            textInputAction: TextInputAction.search,
+                            onChanged: (value) {
+                              if (scroll.hasClients) scroll.jumpTo(0);
+                              setState(() {
+                                query = value.trim().toLowerCase();
+                                category = null;
+                              });
+                            },
+                            decoration: InputDecoration(
+                              hintText: switch (channel) {
+                                'shop' => 'Search kurtas, shoes, bags…',
+                                'food' => 'Search biryani, dosa, pizza…',
+                                _ => 'Search services, tutors, pet care…',
+                              },
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(
+                                  color: Color(0xffcbe6df),
+                                ),
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                color: teal,
+                              ),
+                              suffixIcon: query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: 'Clear search',
+                                      onPressed: clearSearch,
+                                      icon: const Icon(Icons.close_rounded),
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  if (!serviceMode && city != null)
+                    _MarketShelf(
+                      key: ValueKey('${city['id']}/$channel'),
+                      api: widget.api,
+                      city: city,
+                      channel: channel,
+                      query: query,
+                      basket: basket,
+                      changed: () => setState(() {}),
+                    )
+                  else ...[
+                    if (query.isEmpty)
+                      Image.asset(
+                        'assets/neighbourhood.webp',
+                        package: 'onecare_mobile',
+                        excludeFromSemantics: true,
+                        fit: BoxFit.cover,
+                        height: (MediaQuery.sizeOf(context).width * .39).clamp(
+                          116.0,
+                          198.0,
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                      child: snapshot.hasError
+                          ? stateCard(
+                              snapshot.error.toString(),
+                              retry: () => setState(() {
+                                cities = widget.api.list('/cities');
+                              }),
+                            )
+                          : snapshot.hasData && city == null
+                          ? stateCard('No service cities are available yet.')
+                          : FutureBuilder<List<Data>>(
+                              key: ValueKey(city?['id']),
+                              future: catalog,
+                              builder: (context, results) {
+                                if (results.hasError) {
+                                  return stateCard(
+                                    results.error.toString(),
+                                    retry: () => setState(() {
+                                      catalog = widget.api.list(
+                                        '/catalog/${city?['id']}',
+                                      );
+                                    }),
+                                  );
+                                }
+                                if (!results.hasData) {
+                                  return const LinearProgressIndicator();
+                                }
+                                final data = results.data!;
+                                final categories = {
+                                  for (final item in data)
+                                    item['category_id'] as String: item,
+                                };
+                                const top = [
+                                  'cleaning',
+                                  'repairs',
+                                  'beauty',
+                                  'pets',
+                                  'auto',
+                                  'fitness',
+                                  'learning',
+                                  'photo',
+                                  'salon',
+                                  'workplace',
+                                  'events',
+                                  'tech',
+                                  'plumbing',
+                                  'electrical',
+                                  'moving',
+                                ];
+                                final order = [
+                                  ...top.where(categories.containsKey),
+                                  ...categories.keys.where(
+                                    (id) => !top.contains(id),
+                                  ),
+                                ];
+                                final shown = data
+                                    .where(
+                                      (item) =>
+                                          (category == null ||
+                                              item['category_id'] ==
+                                                  category) &&
+                                          "${item['name']} ${item['category_name']} ${item['description']}"
+                                              .toLowerCase()
+                                              .contains(query),
+                                    )
+                                    .toList();
+                                final large =
+                                    MediaQuery.textScalerOf(context).scale(12) >
+                                    14;
+                                final cols = large
+                                    ? 2
+                                    : MediaQuery.sizeOf(context).width < 360
+                                    ? 3
+                                    : 4;
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (query.isEmpty) ...[
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: strong(
+                                              'Explore services',
+                                              size: 21,
+                                            ),
+                                          ),
+                                          TextButton(
+                                            onPressed: () => setState(
+                                              () => allCategories =
+                                                  !allCategories,
+                                            ),
+                                            child: Text(
+                                              allCategories
+                                                  ? 'Show less'
+                                                  : 'View all',
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      LayoutBuilder(
+                                        builder: (context, box) => Wrap(
+                                          spacing: 8,
+                                          runSpacing: 13,
+                                          children: [
+                                            for (final id
+                                                in allCategories
+                                                    ? order
+                                                    : order.take(
+                                                        cols == 3 ? 6 : 8,
+                                                      ))
+                                              SizedBox(
+                                                width:
+                                                    (box.maxWidth -
+                                                        8 * (cols - 1)) /
+                                                    cols,
+                                                child: Material(
+                                                  color: category == id
+                                                      ? seafoam
+                                                      : Colors.white,
+                                                  borderRadius:
+                                                      BorderRadius.circular(17),
+                                                  child: InkWell(
+                                                    key: Key('category-$id'),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          17,
+                                                        ),
+                                                    onTap: () => filter(id),
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            vertical: 4,
+                                                          ),
+                                                      child: Column(
+                                                        children: [
+                                                          ServiceArt(
+                                                            id,
+                                                            size:
+                                                                (box.maxWidth /
+                                                                        cols *
+                                                                        .62)
+                                                                    .clamp(
+                                                                      48.0,
+                                                                      68.0,
+                                                                    ),
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 6,
+                                                          ),
+                                                          Text(
+                                                            categories[id]!['category_name']
+                                                                as String,
+                                                            textAlign: TextAlign
+                                                                .center,
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 12,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  letterSpacing:
+                                                                      -.15,
+                                                                  height: 1.22,
+                                                                ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 19),
+                                      const Divider(height: 1, color: line),
+                                      const SizedBox(height: 10),
+                                    ],
+                                    Row(
+                                      key: servicesKey,
+                                      children: [
+                                        Expanded(
+                                          child: strong(
+                                            query.isNotEmpty
+                                                ? 'Search results'
+                                                : category == null
+                                                ? 'Book a service'
+                                                : categories[category]?['category_name']
+                                                          as String? ??
+                                                      'Services',
+                                            size: 21,
+                                          ),
+                                        ),
+                                        if (category != null)
+                                          TextButton(
+                                            onPressed: clearSearch,
+                                            child: const Text('All services'),
+                                          )
+                                        else
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 10,
+                                            ),
+                                            child: Text(
+                                              '${shown.length} · Pilot prices',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: muted,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    if (shown.isEmpty)
+                                      stateCard(
+                                        'No services found. Try a different search.',
+                                      ),
+                                    for (final item in shown)
+                                      _Offering(
+                                        item: item,
+                                        open: () => book(item, city!),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ],
+              ),
             ),
+            if (!serviceMode && city != null && basket.count > 0)
+              _BasketBar(
+                basket: basket,
+                channel: channel,
+                open: () async {
+                  if (widget.actor == null && !await widget.signIn()) return;
+                  if (!context.mounted) return;
+                  final ordered = await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => _Checkout(
+                        api: widget.api,
+                        basket: basket,
+                        channel: channel,
+                        city: city,
+                      ),
+                    ),
+                  );
+                  if (!mounted) return;
+                  setState(() {});
+                  if (ordered == true) widget.booked();
+                },
+              ),
           ],
         ),
       );

@@ -52,6 +52,8 @@ docs/                      Architecture, deployment, API and release checklist
 | categories, services, city_services | Extensible service catalog; city-specific prices, tax configuration and availability. |
 | partner_profiles, partner_evidence | Provider approval and review history; private evidence references. |
 | bookings | Customer and optional organization, originating city/service, assignee, appointment, address, optional coordinate pin, quote snapshot, version and lifecycle state. |
+| market_items, market_stock | One demonstration outlet per channel and city. Item identity, illustration index, department, vegetarian flag, stock and pricing by variant. |
+| order_lines | Immutable item, variant, quantity and price snapshots for shopping and food bookings. Delivery service IDs are inactive in the appointment catalogue. |
 | authenticators, authenticator_setups | AES-GCM protected secrets bound to a user, expiring setup bound to a session, replay counters and hashed recovery codes. |
 | visit_locations | Latest consented worker position for one active booking. Session-linked with a 60-second freshness limit. |
 | worker_locations | Current foreground location with timed expiry. A worker can remove their location at any time. Historical travel paths are outside the pilot. |

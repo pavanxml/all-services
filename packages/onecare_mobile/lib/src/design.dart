@@ -214,6 +214,24 @@ class ServiceArt extends StatelessWidget {
   final String category;
   final String? service;
   final double size;
+  static const extras = [
+    'beauty',
+    'salon',
+    'fitness',
+    'pets',
+    'learning',
+    'music',
+    'photo',
+    'events',
+    'parcel',
+    'tailor',
+    'cooking',
+    'sports',
+    'retail',
+    'creative',
+    'computers',
+    'tyres',
+  ];
   static const cells = {
     'cleaning': 0,
     'repairs': 1,
@@ -232,7 +250,20 @@ class ServiceArt extends StatelessWidget {
   };
   @override
   Widget build(BuildContext context) {
-    final index = service == 'washer-check' ? 8 : cells[category] ?? 15;
+    final extra = extras.indexOf(category);
+    final index = extra >= 0
+        ? extra
+        : service == 'washer-check'
+        ? 8
+        : cells[category] ?? 15;
+    if (category == 'food' || category == 'shop') {
+      return squareIcon(
+        category == 'food'
+            ? Icons.restaurant_rounded
+            : Icons.shopping_bag_rounded,
+        size: size,
+      );
+    }
     if (category == 'garden') {
       return squareIcon(Icons.yard_rounded, size: size, background: mint);
     }
@@ -250,7 +281,7 @@ class ServiceArt extends StatelessWidget {
           minHeight: size * 4,
           maxHeight: size * 4,
           child: Image.asset(
-            'assets/categories.webp',
+            extra >= 0 ? 'assets/everyday.png' : 'assets/categories.webp',
             package: 'onecare_mobile',
             excludeFromSemantics: true,
             filterQuality: FilterQuality.medium,
