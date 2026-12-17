@@ -36,6 +36,16 @@ async function api(path: string, status: number, options: { role?: string; metho
   return payload ? JSON.parse(payload) : undefined;
 }
 
+// Exercise the same sole administrator with a restricted city scope.
+async function cityApi(path: string, status: number, options: { method?: string; body?: unknown } = {}) {
+  await pool.query("UPDATE users SET city_id='pune' WHERE role='admin'");
+  try {
+    return await api(path, status, { ...options, role: 'admin' });
+  } finally {
+    await pool.query("UPDATE users SET city_id=NULL WHERE role='admin'");
+  }
+}
+
 before(async () => {
   process.env.DATABASE_URL ??= url;
   hostPool = database(url);
@@ -48,7 +58,6 @@ before(async () => {
   await pool.query(
     `INSERT INTO users (email,name,phone,role,password_digest,city_id) VALUES
     ('admin@onecare.test','Admin','+919100000001','admin',$1,NULL),
-    ('city@onecare.test','City Admin','+919100000002','admin',$1,'pune'),
     ('partner@onecare.test','Partner','+919100000003','partner',$1,'hyderabad'),
     ('employee@onecare.test','Employee','+919100000004','employee',$1,'hyderabad'),
     ('pending@onecare.test','Pending Provider','+919100000005','partner',$1,'hyderabad')`, [digest],
@@ -59,7 +68,7 @@ before(async () => {
   await instance.listen(0, '127.0.0.1');
   const address = instance.getHttpServer().address();
   origin = 'http://127.0.0.1:' + address.port;
-  for (const [email, role] of [['admin','admin'],['city','admin'],['partner','partner'],['employee','employee'],['pending','partner']]) {
+  for (const [email, role] of [['admin','admin'],['partner','partner'],['employee','employee'],['pending','partner']]) {
     const result = await api('/auth/login', 200, { method: 'POST', body: { email: email + '@onecare.test', expectedRole: role, password: secret } });
     tokens[email] = result.token;
   }
@@ -105,7 +114,7 @@ test('B2B appointment uses scoped data, transactional dispatch, live events and 
   const path = '/bookings/' + item.id;
   await api(path, 404, { role: 'other' });
   await api(path, 404, { role: 'partner' });
-  await api(path, 404, { role: 'city' });
+  await cityApi(path, 404);
   await api(path + '/payment', 409, { role: 'customer', method: 'POST' });
   const workers = await api('/admin/assignees/hyderabad', 200, { role: 'admin' });
   const employee = workers.find((worker: { role: string }) => worker.role === 'employee');
@@ -153,13 +162,13 @@ test('provider files and support cases are scoped and subscription trials cannot
   const partner = await api('/partner/profile', 201, { role: 'pending', method: 'POST', body: { businessName: 'Verified Services' } });
   const evidence = await api('/partner/evidence', 201, { role: 'pending', method: 'POST',
     body: { pdfBase64: Buffer.from('%PDF-1.4\nfixture').toString('base64') } });
-  await api('/admin/evidence/' + evidence.id + '/download', 404, { role: 'city' });
+  await cityApi('/admin/evidence/' + evidence.id + '/download', 404);
   const saved = await api('/admin/partners/' + partner.user_id + '/evidence', 200, { role: 'admin' });
   assert.equal(saved[0].id, evidence.id);
   await api('/admin/partners/' + partner.user_id, 200, { role: 'admin', method: 'PATCH', body: { decision: 'approved', note: 'Reviewed evidence' } });
   const ticket = await api('/support', 201, { role: 'customer', method: 'POST', body: { subject: 'Service query', message: 'Please check this test request' } });
   assert.equal((await api('/support', 200, { role: 'other' })).length, 0);
-  await api('/support/' + ticket.id + '/resolve', 404, { role: 'city', method: 'PATCH' });
+  await cityApi('/support/' + ticket.id + '/resolve', 404, { method: 'PATCH' });
   await api('/support/' + ticket.id + '/resolve', 200, { role: 'admin', method: 'PATCH' });
   await api('/subscription/home-care', 201, { role: 'customer', method: 'POST' });
   await api('/subscription', 204, { role: 'customer', method: 'PATCH' });
@@ -169,7 +178,7 @@ test('provider files and support cases are scoped and subscription trials cannot
 
 test('city coverage and fresh worker radius are enforced by both search and assignment', async () => {
   const center = { latitude: 17.4476, longitude: 78.3762 };
-  await api('/admin/coverage/hyderabad', 404, { role: 'city', method: 'PATCH',
+  await cityApi('/admin/coverage/hyderabad', 404, { method: 'PATCH',
     body: { ...center, radiusKm: 25, dispatchKm: 3 } });
   await api('/admin/coverage/hyderabad', 200, { role: 'admin', method: 'PATCH',
     body: { ...center, radiusKm: 25, dispatchKm: 3 } });

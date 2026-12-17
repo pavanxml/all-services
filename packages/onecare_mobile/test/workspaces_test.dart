@@ -8,6 +8,7 @@ class Fixture extends OnecareApi {
   final stream = StreamController<Data>.broadcast();
   String status = 'requested';
   Data? sent;
+  String? decision;
   String? lastList;
   Data? ordered;
   final service = <String, dynamic>{
@@ -74,6 +75,40 @@ class Fixture extends OnecareApi {
           ],
         },
       ];
+    }
+    if (path == '/auth/register') {
+      sent = body;
+      return {
+        'token': requestKey(),
+        'user': {
+          'id': 'actor',
+          'name': body!['name'],
+          'role': 'customer',
+          'email': body['email'],
+        },
+      };
+    }
+    if (path == '/auth/apply') {
+      sent = body;
+      return {'status': 'pending'};
+    }
+    if (path == '/admin/signups') {
+      return <Data>[
+        if (decision == null)
+          {
+            'id': 'applicant',
+            'role': 'partner',
+            'name': 'New Applicant',
+            'city_name': 'Hyderabad',
+            'phone': '+919123456789',
+            'email': 'applicant@onecare.test',
+            'created_at': '2026-01-01T10:00:00Z',
+          },
+      ];
+    }
+    if (path == '/admin/signups/applicant') {
+      decision = body!['decision'] as String;
+      return {'status': decision};
     }
     if (path == '/orders') {
       ordered = body;
@@ -297,6 +332,65 @@ void main() {
       expect(find.text('Welcome back'), findsOneWidget);
     },
   );
+  for (final role in [
+    Workspace.customer,
+    Workspace.partner,
+    Workspace.employee,
+  ]) {
+    testWidgets(
+      '${role.label} signup has the right access and clears secrets',
+      (t) async {
+        final api = await start(t, role, width: 320);
+        if (role == Workspace.customer) await tap(t, find.text('Sign in'));
+        await tap(t, byKey('toggle-auth'));
+        await t.enterText(byKey('full-name'), 'New Applicant');
+        await t.enterText(byKey('phone'), '9123456789');
+        await t.enterText(byKey('email'), 'apply@onecare.test');
+        await t.enterText(byKey('password'), requestKey());
+        if (role != Workspace.customer) {
+          await tap(t, byKey('submit-auth'));
+          expect(find.text('Select your work city'), findsOneWidget);
+          expect(api.sent, isNull);
+          await tap(t, byKey('work-city'));
+          await tap(t, find.text('Hyderabad').last);
+        }
+        await tap(t, byKey('submit-auth'));
+        expect(api.sent?['email'], 'apply@onecare.test');
+        if (role == Workspace.customer) {
+          expect(api.sent!.containsKey('role'), isFalse);
+          expect(api.token, isNotNull);
+          expect(byKey('submit-auth'), findsNothing);
+        } else {
+          expect(api.token, isNull);
+          expect(api.sent?['role'], role.role);
+          expect(api.sent?['cityId'], 'hyderabad');
+          expect(find.text('Application submitted'), findsOneWidget);
+          expect(
+            t.widget<TextFormField>(byKey('password')).controller!.text,
+            isEmpty,
+          );
+          expect(
+            t.widget<TextFormField>(byKey('email')).controller!.text,
+            'apply@onecare.test',
+          );
+        }
+      },
+    );
+  }
+  testWidgets('Admin has no signup and must confirm each review', (t) async {
+    final api = await start(t, Workspace.admin, width: 320);
+    expect(byKey('toggle-auth'), findsNothing);
+    expect(find.text('Sign up'), findsNothing);
+    await login(t);
+    await tap(t, find.text('Pending signups'));
+    await tap(t, find.text('Decline'));
+    await tap(t, find.text('Cancel'));
+    expect(api.decision, isNull);
+    await tap(t, find.text('Approve'));
+    await tap(t, byKey('confirm-signup'));
+    expect(api.decision, 'approved');
+    expect(find.textContaining('All caught up'), findsOneWidget);
+  });
   for (final role in [Workspace.partner, Workspace.employee, Workspace.admin]) {
     testWidgets(
       '${role.label} signs in and can reach role-specific screens at 320px',

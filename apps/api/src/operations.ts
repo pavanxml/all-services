@@ -135,7 +135,7 @@ export function resolveTicket(pool: Pool, actor: Actor, ticketId: string) {
 export async function reporting(db: Pool, actor: Actor, cityId: string | undefined, days: number) {
   if (cityId && actor.city_id && actor.city_id !== cityId) throw new ForbiddenException('You do not manage this city');
   const cityScope = cityId ?? actor.city_id;
-  const [bookings, support, partner] = await Promise.all([
+  const [bookings, support, partner, signups] = await Promise.all([
     db.query(
       `WITH daily AS (
          SELECT (created_at AT TIME ZONE 'Asia/Kolkata')::date AS day,status,
@@ -151,6 +151,8 @@ export async function reporting(db: Pool, actor: Actor, cityId: string | undefin
       JOIN users u ON u.id=t.user_id WHERE t.status='open' AND ($1::text IS NULL OR COALESCE(b.city_id,u.city_id)=$1)`, [cityScope]),
     db.query(`SELECT count(*)::int AS count FROM partner_profiles p JOIN users u ON u.id=p.user_id
       WHERE p.status='approved' AND u.active AND ($1::text IS NULL OR u.city_id=$1)`, [cityScope]),
+    db.query(`SELECT count(*)::int AS count FROM users
+      WHERE signup_status='pending' AND ($1::text IS NULL OR city_id=$1)`, [cityScope]),
   ]);
-  return { days, activity: bookings.rows, openTickets: support.rows[0].count, approvedPartners: partner.rows[0].count };
+  return { days, activity: bookings.rows, pendingSignups: signups.rows[0].count, openTickets: support.rows[0].count, approvedPartners: partner.rows[0].count };
 }

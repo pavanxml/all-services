@@ -1429,6 +1429,11 @@ class Providers extends StatelessWidget {
     builder: (snapshot, retry) => Frame(
       title: 'Providers',
       subtitle: 'Review partner profiles by city.',
+      action: TextButton.icon(
+        onPressed: () => reviewSignups(context, api, refresh),
+        icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+        label: const Text('Signups'),
+      ),
       refresh: () async => retry(),
       children: remoteList(
         snapshot,
@@ -1630,6 +1635,12 @@ class Overview extends StatelessWidget {
           const SizedBox(height: 12),
           for (final (label, value, icon, tab) in [
             (
+              'Pending signups',
+              data['pendingSignups'] ?? 0,
+              Icons.person_add_alt_1_rounded,
+              0,
+            ),
+            (
               'Booking dispatch',
               count('requested'),
               Icons.calendar_month_rounded,
@@ -1674,7 +1685,8 @@ class Overview extends StatelessWidget {
                         : teal,
                   ),
                   title: strong(label, size: 15),
-                  onTap: () => open(tab),
+                  onTap: () =>
+                      tab == 0 ? reviewSignups(context, api, retry) : open(tab),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

@@ -41,6 +41,24 @@ test('the web administrator sees and dispatches a booking created through the sa
   await page.getByLabel('Password', { exact: true }).fill(password!);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  if (api.startsWith('http://127.0.0.1:')) {
+    const email = crypto.randomUUID() + '@onecare.test';
+    const applicant = { email, password, expectedRole: 'employee' };
+    const application = await request.post(api + '/auth/apply', { data: {
+      name: 'Signup Test Employee', email, password, phone: '9199991011', cityId: 'hyderabad', role: 'employee',
+    } });
+    expect(application.status()).toBe(201);
+    expect((await request.post(api + '/auth/login', { data: applicant })).status()).toBe(403);
+    await page.getByRole('navigation').getByRole('button', { name: 'Signups', exact: true }).click();
+    await page.getByRole('article').filter({hasText:'Signup Test Employee'}).getByRole('button', { name: 'Review signup' }).click();
+    const signup = page.getByRole('dialog', {name:'Review signup'});
+    await expect(signup.getByText(email)).toBeVisible();
+    await signup.getByRole('button', {name:'Approve account'}).click();
+    await expect(signup).toBeHidden();
+    const approved = await request.post(api + '/auth/login', { data: applicant });
+    expect(approved.status()).toBe(200);
+    await request.post(api + '/auth/logout', {headers: { Authorization: 'Bearer ' + (await approved.json()).token }});
+  }
   await page.getByRole('button', {name:'Account security'}).click();
   await expect(page.getByRole('button',{name:'Set up authenticator'})).toBeVisible();
   await page.getByRole('button',{name:'Close',exact:true}).click();

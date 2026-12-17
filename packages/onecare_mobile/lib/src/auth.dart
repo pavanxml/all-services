@@ -25,6 +25,49 @@ class _SignInState extends State<SignIn> {
   final phone = TextEditingController();
   bool loading = false, signingUp = false, visible = false;
   String? error;
+  String? cityId;
+  bool submitted = false;
+  List<Data>? cities;
+  String? cityError;
+  bool get worker =>
+      widget.workspace == Workspace.partner ||
+      widget.workspace == Workspace.employee;
+
+  Future<void> loadCities() async {
+    setState(() => cityError = null);
+    try {
+      final result = await widget.api.list('/cities');
+      if (!mounted) return;
+      setState(() {
+        cities = result;
+        if (result.isEmpty) cityError = 'No cities are accepting applications.';
+      });
+    } catch (value) {
+      if (mounted) setState(() => cityError = value.toString());
+    }
+  }
+
+  void changeMode({bool sent = false}) {
+    FocusScope.of(context).unfocus();
+    final address = email.text.trim();
+    form.currentState?.reset();
+    password.clear();
+    name.clear();
+    phone.clear();
+    otp.clear();
+    email.text = address;
+    setState(() {
+      signingUp = !signingUp;
+      submitted = sent;
+      visible = false;
+      challenge = false;
+      cityId = null;
+      error = null;
+    });
+    if (signingUp && worker && cities == null && cityError == null) {
+      unawaited(loadCities());
+    }
+  }
 
   @override
   void dispose() {
@@ -39,9 +82,27 @@ class _SignInState extends State<SignIn> {
     FocusScope.of(context).unfocus();
     setState(() {
       loading = true;
+      submitted = false;
       error = null;
     });
     try {
+      if (signingUp && worker) {
+        if (cityId == null) return;
+        await widget.api.request(
+          '/auth/apply',
+          method: 'POST',
+          body: {
+            'name': name.text.trim(),
+            'email': email.text.trim(),
+            'phone': phone.text,
+            'password': password.text,
+            'cityId': cityId,
+            'role': widget.workspace.role,
+          },
+        );
+        if (mounted) changeMode(sent: true);
+        return;
+      }
       final user = signingUp
           ? await widget.api.register({
               'name': name.text.trim(),
@@ -150,11 +211,15 @@ class _SignInState extends State<SignIn> {
       ),
       Workspace.partner => (
         Icons.handyman_rounded,
-        'Manage your jobs and business verification.',
+        signingUp
+            ? 'Choose your work city. Admin approval is required before sign-in.'
+            : 'Manage your jobs and business verification.',
       ),
       Workspace.employee => (
         Icons.route_rounded,
-        'See your field visits and update each job.',
+        signingUp
+            ? 'Choose your work city. Admin approval is required before sign-in.'
+            : 'See your field visits and update each job.',
       ),
       Workspace.admin => (
         Icons.space_dashboard_rounded,
@@ -314,22 +379,103 @@ class _SignInState extends State<SignIn> {
                             const SizedBox(height: 8),
                             strong(
                               signingUp
-                                  ? 'Create your account'
+                                  ? (worker
+                                        ? 'Apply to join'
+                                        : 'Create your account')
                                   : customer
                                   ? 'Welcome back'
                                   : 'Sign in',
                               size: 29,
                             ),
                             const SizedBox(height: 6),
-                            Text(
-                              description,
-                              style: const TextStyle(
-                                color: muted,
-                                height: 1.45,
-                                fontSize: 14,
+                            if (submitted)
+                              Semantics(
+                                liveRegion: true,
+                                child: Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: seafoam,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Icon(
+                                        Icons.schedule_rounded,
+                                        color: teal,
+                                        size: 22,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            strong(
+                                              'Application submitted',
+                                              size: 15,
+                                            ),
+                                            const SizedBox(height: 4),
+                                            const Text(
+                                              'Once an admin approves your account, sign in here with the same email and password.',
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                height: 1.4,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else
+                              Text(
+                                description,
+                                style: const TextStyle(
+                                  color: muted,
+                                  height: 1.45,
+                                  fontSize: 14,
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 6),
+                            if (signingUp && worker) ...[
+                              const SizedBox(height: 16),
+                              if (cityError != null)
+                                stateCard(cityError!, retry: loadCities)
+                              else if (cities == null)
+                                const LinearProgressIndicator()
+                              else
+                                DropdownButtonFormField<String>(
+                                  key: const Key('work-city'),
+                                  isExpanded: true,
+                                  initialValue: cityId,
+                                  decoration: const InputDecoration(
+                                    prefixIcon: Icon(
+                                      Icons.location_city_rounded,
+                                      size: 20,
+                                    ),
+                                    labelText: 'Work city',
+                                  ),
+                                  hint: const Text('Select your city'),
+                                  items: [
+                                    for (final city in cities!)
+                                      DropdownMenuItem(
+                                        value: city['id'] as String,
+                                        child: Text(city['name'] as String),
+                                      ),
+                                  ],
+                                  onChanged: loading
+                                      ? null
+                                      : (value) =>
+                                            setState(() => cityId = value),
+                                  validator: (v) => v == null
+                                      ? 'Select your work city'
+                                      : null,
+                                ),
+                            ],
                             if (signingUp) ...[
                               field(
                                 'full-name',
@@ -434,7 +580,13 @@ class _SignInState extends State<SignIn> {
                             const SizedBox(height: 22),
                             FilledButton(
                               key: const Key('submit-auth'),
-                              onPressed: loading ? null : submit,
+                              onPressed:
+                                  loading ||
+                                      (worker &&
+                                          signingUp &&
+                                          (cities == null || cityError != null))
+                                  ? null
+                                  : submit,
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -443,7 +595,9 @@ class _SignInState extends State<SignIn> {
                                       loading
                                           ? 'Connecting…'
                                           : signingUp
-                                          ? 'Create account'
+                                          ? (worker
+                                                ? 'Submit application'
+                                                : 'Create account')
                                           : 'Sign in',
                                       style: const TextStyle(fontSize: 16),
                                     ),
@@ -458,7 +612,7 @@ class _SignInState extends State<SignIn> {
                               ),
                             ),
                             const SizedBox(height: 12),
-                            if (customer)
+                            if (customer || worker)
                               Wrap(
                                 alignment: WrapAlignment.center,
                                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -474,21 +628,9 @@ class _SignInState extends State<SignIn> {
                                   ),
                                   TextButton(
                                     key: const Key('toggle-auth'),
-                                    onPressed: loading
-                                        ? null
-                                        : () {
-                                            form.currentState?.reset();
-                                            password.clear();
-                                            challenge = false;
-                                            otp.clear();
-                                            setState(() {
-                                              signingUp = !signingUp;
-                                              visible = false;
-                                              error = null;
-                                            });
-                                          },
+                                    onPressed: loading ? null : changeMode,
                                     child: Text(
-                                      signingUp ? 'Sign in' : 'Create account',
+                                      signingUp ? 'Sign in' : 'Sign up',
                                     ),
                                   ),
                                 ],
@@ -497,7 +639,7 @@ class _SignInState extends State<SignIn> {
                               const Padding(
                                 padding: EdgeInsets.only(top: 6),
                                 child: Text(
-                                  'Use your assigned ONECARE account.',
+                                  'Access is restricted to the ONECARE administrator.',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(fontSize: 12, color: muted),
                                 ),

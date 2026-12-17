@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -7,6 +7,7 @@ import type { Config } from './config';
 import { nearbyAssignees, publishLocation, updateCoverage } from './coverage';
 import { transaction } from './database';
 import * as factors from './factors';
+import { createStaff, pendingSignups, reviewSignup } from './signups';
 import * as operations from './operations';
 import { market, order } from './market';
 import { startPayment, testWebhook } from './payments';
@@ -36,13 +37,18 @@ export class ApiController {
   @HttpCode(200)
   async login(@Body() body: unknown) {
     const input = validate(z.strictObject({ email, password, expectedRole: z.enum(roles), code: factors.code.optional() }), body);
-    const { rows: [record] } = await this.db.query<Actor & { password_digest: string }>(
-      'SELECT id,name,email,role,city_id,password_digest FROM users WHERE email=$1 AND active', [input.email],
+    const { rows: [record] } = await this.db.query<Actor & { password_digest: string; active: boolean; signup_status: string | null }>(
+      'SELECT id,name,email,role,city_id,password_digest,active,signup_status FROM users WHERE email=$1', [input.email],
     );
     if (!await verifyPassword(input.password, record?.password_digest) || record.role !== input.expectedRole) {
       throw new UnauthorizedException('Sign-in details do not match this workspace');
     }
-    const { password_digest: _, ...user } = record;
+    const { password_digest: _, active, signup_status, ...user } = record;
+    if (!active) {
+      if (signup_status === 'pending') throw new ForbiddenException('Awaiting admin approval. Sign in again after your application is approved.');
+      if (signup_status === 'rejected') throw new ForbiddenException('Your application was declined. Contact the ONECARE administrator for help.');
+      throw new UnauthorizedException('Sign-in details do not match this workspace');
+    }
     return factors.login(this.db, user, input.code, this.config.MFA_KEY);
   }
 
@@ -234,23 +240,24 @@ export class ApiController {
        WHERE ($1::text IS NULL OR a.city_id=$1) ORDER BY a.id DESC LIMIT 100`, [user.city_id])).rows;
   }
 
+  @Post('auth/apply')
+  apply(@Body() body: unknown) {
+    return createStaff(this.db, null, body);
+  }
+
   @Post('admin/staff')
   async createStaff(@Req() req: Request, @Body() body: unknown) {
-    const actor = await authenticate(this.db, req, 'admin');
-    const input = validate(z.strictObject({ name,email,phone,password,cityId: city,role: z.enum(['partner','employee']) }), body);
-    if (actor.city_id && actor.city_id !== input.cityId) throw new NotFoundException('City not found');
-    const digest = await hashPassword(input.password);
-    return transaction(this.db, async (db) => {
-      const { rows: [created] } = await db.query(
-        `INSERT INTO users (name,email,phone,password_digest,role,city_id)
-         SELECT $1,$2,$3,$4,$5,id FROM cities WHERE id=$6 AND active
-         ON CONFLICT (email) DO NOTHING RETURNING id,name,email,role,city_id`,
-        [input.name,input.email,input.phone,digest,input.role,input.cityId],
-      );
-      if (!created) throw new ConflictException('Email already registered or city unavailable');
-      await audit(db, actor, 'staff.created', 'user', created.id, created.city_id);
-      return created;
-    });
+    return createStaff(this.db, await authenticate(this.db, req, 'admin'), body);
+  }
+
+  @Get('admin/signups')
+  async signups(@Req() req: Request, @Query('city') cityId: unknown) {
+    return pendingSignups(this.db, await authenticate(this.db, req, 'admin'), validate(city.optional(), cityId));
+  }
+
+  @Patch('admin/signups/:id')
+  async decideSignup(@Req() req: Request, @Param('id') userId: string, @Body() body: unknown) {
+    return reviewSignup(this.db, await authenticate(this.db, req, 'admin'), validate(id, userId), body);
   }
 
   @Get('partner/profile')

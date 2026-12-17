@@ -1,11 +1,12 @@
 # API reference
 
-Base path `/v1`. Authenticated routes require `Authorization: Bearer <token>`. Login requires `email`, `password` and `expectedRole`. Registration creates a customer role. Staff provisioning is separately scoped to an administrator's city.
+Base path `/v1`. Authenticated routes require `Authorization: Bearer <token>`. Login requires `email`, `password` and `expectedRole`. Customer registration returns a session immediately. Employee and Service Partner signup requires approval. There is no Admin signup. The database allows a single active administrator, shared by the mobile and web consoles.
 
 | Resource | Methods and paths |
 | --- | --- |
 | Status and providers | `GET /health`, `GET /capabilities` |
 | Authentication | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /me` |
+| Staff applications | `POST /auth/apply`, `GET /admin/signups?city=hyderabad`, `PATCH /admin/signups/:id` |
 | Authenticator | `GET /auth/factor`, `POST /auth/factor/setup`, `POST /auth/factor/confirm` |
 | Active visit | `GET /bookings/:id/tracking`, `POST /bookings/:id/tracking`, `DELETE /bookings/:id/tracking` |
 | Catalog and coverage | `GET /cities`, `GET /catalog/:city`, `PATCH /admin/coverage/:city` |
@@ -55,6 +56,14 @@ Use `GET /bookings?channel=services`, `channel=shop` or `channel=food` to filter
 An enrolled account with the correct password and workspace receives `{"requiresOtp":true}` until the login request includes a fresh `code`. A challenge has no bearer token. A single-use recovery code can replace the authenticator code. Five failed attempts lock the account factor for ten minutes.
 
 Setup requires a current session and password, plus the current factor when replacing an existing key. A login with a recovery code permits replacement with the password for five minutes. Enter the private setup key into a time-based authenticator within ten minutes. Confirm from the same session with a six-digit code. Other sessions expire on confirmation. Save the eight recovery codes immediately. The API stores hashes only. Never log response bodies for authentication calls.
+
+## Signup lifecycle
+
+`POST /auth/register` accepts only name, email, phone and password. It starts a customer session. For `POST /auth/apply`, also send `role` (partner or employee) and `cityId` from the active cities list. A successful application returns HTTP 201 with `{"status":"pending"}` and no token. Each email identifies one account across roles.
+
+The administrator can list the oldest 100 waiting applications, optionally filtered by city, and submit `{"decision":"approved"}` or `{"decision":"rejected"}`. Each decision is final. Only pending accounts can transition, and approval requires an active city. The activation and audit record commit together. Duplicate decisions return 409. Existing admin-provisioned staff remain supported. Partner profile verification is still required for dispatch.
+
+An applicant can check the outcome by signing in. Wrong passwords and wrong workspaces return 401. With matching credentials, a pending or declined signup returns 403 with the corresponding explanation. Approved users follow normal authentication, including any enabled second factor. No external email or SMS is sent.
 
 ## Visit map
 

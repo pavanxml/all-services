@@ -7,9 +7,10 @@ export type Booking = {
   order_lines?: { product: string; name: string; quantity: number; variant: string; price: number }[] | null;
 };
 export type Summary = {
-  days: number; openTickets: number; approvedPartners: number;
+  days: number; openTickets: number; approvedPartners: number; pendingSignups: number;
   activity: { count: number; status: string; day: string; business: number; value: string }[];
 };
+export type Signup = { id: string; role: 'partner' | 'employee'; name: string; city_name: string; email: string; phone: string; created_at: string };
 export type Partner = { user_id: string; business_name: string; name: string; city_name: string; status: string; note: string | null };
 export type Ticket = { id: string; subject: string; message: string; opened_by: string; status: string; reference: string | null };
 export type Audit = { id: string; action: string; resource_type: string; city_id: string | null; created_at: string; actor_name: string | null };

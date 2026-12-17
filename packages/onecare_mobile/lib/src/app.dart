@@ -18,6 +18,7 @@ import 'api.dart';
 part 'customer.dart';
 part 'market.dart';
 part 'auth.dart';
+part 'signups.dart';
 part 'design.dart';
 part 'location.dart';
 part 'visit.dart';

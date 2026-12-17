@@ -7,10 +7,18 @@ ONECARE is an India-focused services, shopping and food delivery pilot with four
 | Customer | Switch between Services, Shop and Food. Book visits, choose sizes, filter dishes, review separate baskets, track orders and get support. |
 | Service Partner | Share a dispatch location, manage assigned jobs, submit a business profile and a private review PDF |
 | Employee | Share a dispatch location, view assignments, open directions, accept or start an assignment and record completion |
-| Admin mobile | View operations, dispatch bookings, review profiles and resolve support tickets |
+| Admin mobile | Approve signups, view operations, dispatch bookings, review profiles and resolve support tickets |
 | Admin web | Manage bookings and providers, configure city coverage on an OpenStreetMap view, see operational reports and review the audit trail |
 
 See the [architecture and checklist](docs/architecture.md), [API reference](docs/api.md), and [deployment and device setup](docs/deployment.md).
+
+## Signup and admin review
+
+- In Customer, tap **Sign in → Sign up**. Creating a customer account signs you in immediately.
+- In Service Partner or Employee, tap **Sign up**, choose the city where you work, and enter your full name, Indian mobile number, email and a password of 12–128 characters. Use a different email for each role. The app keeps you signed out until the administrator approves the request.
+- Use the existing Admin login. Open **Overview → Pending signups** or **Providers → Signups** on mobile, or **Signups** in the web console. Verify the applicant independently before you grant access. Contact information is self-reported. Declining a signup is final in this version.
+- After approval, sign in with the original email and password. A Partner must also complete **Verification** before dispatch. The team checks business details separately. Sign in again to check a pending decision. There are no SMS or email alerts.
+- Admin has no signup. Migration 009 enforces one active admin across both consoles. Keep the bootstrap credentials private. Existing accounts retain their status.
 
 ## Android pilot
 

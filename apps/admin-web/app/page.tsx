@@ -2,19 +2,19 @@
 
 import { Eye, EyeOff, ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, Clock3, Headphones, IndianRupee, LayoutDashboard, LogOut, MapPin, Menu, Radio, Search, ShieldCheck, Users, X } from 'lucide-react';
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
-import { Actor, api, Assignee, Audit, Booking, City, dateTime, label, money, Partner, request, RequestError, subscribe, Summary, Ticket } from './client';
+import { Actor, api, Assignee, Audit, Booking, City, dateTime, label, money, Partner, request, RequestError, subscribe, Summary, Signup, Ticket } from './client';
 import { Coverage } from './coverage';
 
 const nav = [
-  ['Overview', LayoutDashboard], ['Bookings', CalendarDays], ['Providers', ShieldCheck],
+  ['Overview', LayoutDashboard], ['Bookings', CalendarDays], ['Signups', Users], ['Providers', ShieldCheck],
   ['Coverage', Radio], ['Support', Headphones], ['Audit log', ClipboardList],
 ] as const;
 type Page = typeof nav[number][0];
 type Session = { token: string; user: Actor };
-type WorkspaceData = { summary: Summary; items: Booking[]; hasMore: boolean; partners: Partner[]; tickets: Ticket[]; audit: Audit[] };
+type WorkspaceData = { summary: Summary; items: Booking[]; hasMore: boolean; signups: Signup[]; partners: Partner[]; tickets: Ticket[]; audit: Audit[] };
 const empty: WorkspaceData = {
-  summary: { days: 7, activity: [], openTickets: 0, approvedPartners: 0 },
-  items: [], hasMore: false, partners: [], tickets: [], audit: [],
+  summary: { days: 7, activity: [], openTickets: 0, approvedPartners: 0, pendingSignups: 0 },
+  items: [], hasMore: false, signups: [], partners: [], tickets: [], audit: [],
 };
 
 function Brand() {
@@ -105,6 +105,7 @@ function Operations({ summary, go }: { summary: Summary; go: (value: Page) => vo
     {([
       ['Active assignments', dispatched, 'Bookings', Clock3, 'soft'],
       ['Open support tickets', summary.openTickets, 'Support', CircleHelp, 'peach'],
+      ['Pending signups', summary.pendingSignups ?? 0, 'Signups', Users, 'soft'],
       ['Approved providers', summary.approvedPartners, 'Providers', Users, 'mint'],
     ] as const).map(([title, count, page, Icon, tone]) => <button className="queue" key={title} onClick={() => go(page)}>
       <span className={'icon ' + tone}><Icon size={17}/></span><span>{title}<strong>{count}</strong></span><ArrowUpRight size={16}/>
@@ -177,6 +178,7 @@ export default function Dashboard() {
   const [bookPage, setBookPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [booking, setBooking] = useState<Booking | null>(null);
+  const [signup, setSignup] = useState<Signup | null>(null);
   const [review, setReview] = useState<Partner | null>(null);
   const [note, setNote] = useState('');
   const [evidence, setEvidence] = useState<{id: string; created_at: string}[]>([]);
@@ -206,6 +208,7 @@ export default function Dashboard() {
     const tasks: Promise<Partial<WorkspaceData>>[] = [];
     if (page === 'Overview') tasks.push(request<Summary>('/admin/summary?' + (city ? 'city=' + city + '&' : '') + 'days=' + days, token).then((summary) => ({ summary })));
     if (page === 'Overview' || page === 'Bookings') tasks.push(request<{items: Booking[]; hasMore: boolean}>('/bookings?' + bookingsQuery, token));
+    if (page === 'Signups') tasks.push(request<Signup[]>('/admin/signups' + scope, token).then((signups) => ({ signups })));
     if (page === 'Providers') tasks.push(request<Partner[]>('/admin/partners' + scope, token).then((partners) => ({ partners })));
     if (page === 'Support') tasks.push(request<Ticket[]>('/support' + scope, token).then((tickets) => ({ tickets })));
     if (page === 'Audit log') tasks.push(request<Audit[]>('/admin/audit', token).then((audit) => ({ audit })));
@@ -234,7 +237,7 @@ export default function Dashboard() {
   const logout = async () => {
     if (!session) return;
     try { await request('/auth/logout', session.token, 'POST'); } finally {
-      setSecurity(false); setSession(null); setData(empty); setBooking(null); setReview(null); setCity(''); go('Overview');
+      setSecurity(false); setSession(null); setData(empty); setBooking(null); setReview(null); setSignup(null); setCity(''); go('Overview');
     }
   };
   if (!session) return <Login onLogin={setSession}/>;
@@ -265,10 +268,12 @@ export default function Dashboard() {
         <div className="heading">
           <div><p className="kicker">MARKETPLACE ADMIN</p><h1>{page === 'Overview' ? 'Operations overview' : page}</h1>
             <p>{({ Overview: 'Monitor bookings and manage activity across your service cities.', Bookings: 'Review appointments and assign incoming requests.',
+              Signups: 'Verify the identity and work city of each applicant before granting access.',
               Providers: 'Review partner profiles and verification evidence.', Support: 'Read customer and staff cases and resolve open requests.',
               Coverage: 'Set the service area and nearby worker dispatch radius for each city.',
               'Audit log': 'Recent changes made across your authorized workspace.' })[page]}</p></div>
           <div className="filters">
+            {page === 'Signups' && <button className="secondary" disabled={loading || working} onClick={refresh}>Refresh</button>}
             {page !== 'Audit log' && <label className="filter"><MapPin size={15}/><select aria-label="City" value={city} onChange={(event) => { setCity(event.target.value); setBookPage(1); }}>
               <option value="">{session.user.city_id ? cityLabel : page === 'Coverage' ? (cities[0]?.name ?? 'Choose city') : 'All cities'}</option>
               {cities.filter((item) => !session.user.city_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -300,6 +305,15 @@ export default function Dashboard() {
           <Table bookings={page === 'Overview' ? displayed.slice(0, 6) : displayed} open={setBooking}/>
           {page === 'Bookings' && (data.hasMore || bookPage > 1) && <div className="pager"><button disabled={bookPage === 1} onClick={() => setBookPage(bookPage - 1)}>Previous</button><span>Page {bookPage}</span><button disabled={!data.hasMore} onClick={() => setBookPage(bookPage + 1)}>Next</button></div>}
         </article>}
+        {page === 'Signups' && !loading && !error && <div className="stack">
+          {data.signups.length === 100 && <p>Showing the oldest 100 applications. Review these to see more.</p>}
+          {data.signups.length ? data.signups.map((item) => <article className="card item" key={item.id}>
+            <span className="icon soft"><Users size={20}/></span>
+            <div><h2>{item.name}</h2><p>{item.role === 'partner' ? 'Service Partner' : 'Employee'} · {item.city_name}</p></div>
+            <span>{dateTime(item.created_at)}</span>
+            <button className="text-button" onClick={() => setSignup(item)}>Review signup <ArrowUpRight size={15}/></button>
+          </article>) : <div className="card blank">All caught up. No signups are waiting for review.</div>}
+        </div>}
         {page === 'Providers' && <div className="stack">{data.partners.length ? data.partners.map((item) => <article className="card item" key={item.user_id}>
           <span className="icon soft"><Users size={20}/></span><div><h2>{item.business_name}</h2><p>{item.name} · {item.city_name}</p></div>
           <Badge status={item.status}/><button className="text-button" onClick={() => {
@@ -323,6 +337,25 @@ export default function Dashboard() {
     </main>
     {security && <Authenticator token={session.token} close={()=>setSecurity(false)}/>}
     {booking && <Detail key={booking.id + booking.version} booking={booking} token={session.token} close={() => setBooking(null)} changed={refresh}/>}
+    {signup && <div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-label="Review signup">
+      <div className="card-title"><h2>{signup.name}</h2>
+        <button className="small-button" disabled={working} aria-label="Close signup" onClick={() => {setSignup(null); refresh();}}><X size={20}/></button>
+      </div>
+      <dl>
+        <dt>Role</dt><dd>{signup.role === 'partner' ? 'Service Partner' : 'Employee'}</dd>
+        <dt>City</dt><dd>{signup.city_name}</dd>
+        <dt>Email</dt><dd>{signup.email}</dd>
+        <dt>Phone</dt><dd>{signup.phone}</dd>
+      </dl>
+      <p>Contact details are self-reported. Approval enables sign-in. {signup.role === 'partner' && 'Business verification is still required before dispatch.'} Declining is final.</p>
+      {error && <p className="alert" role="alert">{error}</p>}
+      <div className="filters">{(['rejected','approved'] as const).map((decision) =>
+        <button key={decision} disabled={working} className={decision === 'approved' ? 'primary' : 'secondary'} onClick={async () => {
+          setWorking(true);
+          try { await request('/admin/signups/' + signup.id, session.token, 'PATCH', { decision }); setSignup(null); refresh(); }
+          catch (value) { setError((value as Error).message); } finally { setWorking(false); }
+        }}>{decision === 'approved' ? 'Approve account' : 'Decline'}</button>)}</div>
+    </section></div>}
     {review && <div className="overlay" onClick={() => setReview(null)}><section className="modal" role="dialog" aria-modal="true" aria-label="Review provider" onClick={(event) => event.stopPropagation()}>
       <div className="card-title"><h2>{review.business_name}</h2><button className="small-button" aria-label="Close provider review" onClick={() => setReview(null)}><X size={20}/></button></div>
       <Badge status={review.status}/><p>{review.note}</p>
