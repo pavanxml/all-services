@@ -36,15 +36,15 @@ Future<Data> currentLocation() async {
   return {'latitude': position.latitude, 'longitude': position.longitude};
 }
 
-const ink = Color(0xff222833);
-const copper = Color(0xffa1442d);
-const muted = Color(0xff645e59);
-const canvas = Color(0xfffaf8f4);
-const sand = Color(0xfff6e7dd);
-const oat = Color(0xfff1ecda);
-const line = Color(0xffece5dd);
-const night = Color(0xff222226);
-const _palette = [sand, oat, Color(0xffffeedf), Color(0xffe7edf4)];
+const ink = Color(0xff192d2a);
+const teal = Color(0xff08766a);
+const muted = Color(0xff536760);
+const canvas = Color(0xfff7f9f5);
+const seafoam = Color(0xffdef2eb);
+const mint = Color(0xffe5f3da);
+const line = Color(0xffe0e9e2);
+const night = Color(0xff113034);
+const _palette = [seafoam, mint, Color(0xffffeedf), Color(0xffe0eef3)];
 
 void runOnecare(Workspace workspace) =>
     runApp(OnecareApp(workspace: workspace));
@@ -62,10 +62,7 @@ class OnecareApp extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: canvas,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: copper,
-        surface: Colors.white,
-      ),
+      colorScheme: ColorScheme.fromSeed(seedColor: teal, surface: Colors.white),
       textTheme: ThemeData.light().textTheme.apply(
         bodyColor: ink,
         displayColor: ink,
@@ -77,7 +74,7 @@ class OnecareApp extends StatelessWidget {
       ),
       navigationBarTheme: const NavigationBarThemeData(
         backgroundColor: Colors.white,
-        indicatorColor: sand,
+        indicatorColor: seafoam,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -97,7 +94,7 @@ class OnecareApp extends StatelessWidget {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: copper,
+          backgroundColor: teal,
           foregroundColor: Colors.white,
           minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(
@@ -157,8 +154,8 @@ class Tiles extends StatelessWidget {
 
 Widget squareIcon(
   IconData icon, {
-  Color color = copper,
-  Color background = sand,
+  Color color = teal,
+  Color background = seafoam,
   double size = 43,
 }) => Container(
   width: size,
@@ -183,10 +180,10 @@ Widget pill(String status) {
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     decoration: BoxDecoration(
       color: good
-          ? oat
+          ? mint
           : warm
           ? const Color(0xffffefd8)
-          : sand,
+          : seafoam,
       borderRadius: BorderRadius.circular(20),
     ),
     child: Text(
@@ -195,7 +192,7 @@ Widget pill(String status) {
         fontWeight: FontWeight.w700,
         fontSize: 11,
         color: good
-            ? const Color(0xff4d5f3d)
+            ? const Color(0xff17664e)
             : warm
             ? const Color(0xff875017)
             : night,
@@ -478,7 +475,7 @@ class _SignInState extends State<SignIn> {
                         Workspace.admin => Icons.space_dashboard_outlined,
                       },
                       color: Colors.white,
-                      background: const Color(0xff4e3c39),
+                      background: const Color(0xff275354),
                     ),
                     const SizedBox(height: 15),
                     strong(
@@ -497,7 +494,7 @@ class _SignInState extends State<SignIn> {
                         'See your assignments and update field progress.',
                       Workspace.admin =>
                         'Manage dispatch, providers and support.',
-                    }, style: const TextStyle(color: Color(0xffeadbd3))),
+                    }, style: const TextStyle(color: Color(0xffcbe7df))),
                   ],
                 ),
               ),
@@ -613,7 +610,7 @@ class Brand extends StatelessWidget {
       squareIcon(
         Icons.grid_view_rounded,
         color: Colors.white,
-        background: copper,
+        background: teal,
         size: 38,
       ),
       const SizedBox(width: 9),

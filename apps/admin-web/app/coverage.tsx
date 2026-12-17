@@ -23,7 +23,7 @@ function MapEditor({ geometry, onCenter }: { geometry: Geometry; onCenter: (lati
       L.tileLayer(process.env.NEXT_PUBLIC_MAP_TILES_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
       }).on('tileerror', () => setError('Street tiles are temporarily unavailable. You can still edit the coordinates.')).addTo(map);
-      const circle = L.circle([start.latitude, start.longitude], { radius: start.radiusKm * 1000, color: '#a1442d', fillOpacity: 0.13 }).addTo(map);
+      const circle = L.circle([start.latitude, start.longitude], { radius: start.radiusKm * 1000, color: '#08766a', fillOpacity: 0.13 }).addTo(map);
       map.fitBounds(circle.getBounds(), { padding: [14, 14], maxZoom: 15 });
       map.on('click', ({ latlng }) => handler.current(Number(latlng.lat.toFixed(6)), Number(latlng.lng.toFixed(6))));
       refs.current = { map, circle };
