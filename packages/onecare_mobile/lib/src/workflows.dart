@@ -814,7 +814,7 @@ class Overview extends StatelessWidget {
                 const Text(
                   'BOOKINGS THIS WEEK',
                   style: TextStyle(
-                    color: Color(0xffc5e4db),
+                    color: Color(0xffefd1bf),
                     letterSpacing: 1.3,
                     fontSize: 11,
                   ),
@@ -824,7 +824,7 @@ class Overview extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   '${count('requested')} awaiting dispatch',
-                  style: const TextStyle(color: Color(0xffc5ffeb)),
+                  style: const TextStyle(color: Color(0xffffe5c5)),
                 ),
               ],
             ),

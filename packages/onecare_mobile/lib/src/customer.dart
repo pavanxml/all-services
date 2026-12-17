@@ -51,7 +51,7 @@ class _DiscoverState extends State<Discover> {
                   'PIN codes: ${(item['pins'] as List).join(', ')}',
                 ),
                 trailing: item['id'] == current
-                    ? const Icon(Icons.check_circle, color: teal)
+                    ? const Icon(Icons.check_circle, color: copper)
                     : null,
                 onTap: () => Navigator.pop(context, item),
               ),
@@ -94,10 +94,10 @@ class _DiscoverState extends State<Discover> {
                 )
               else
                 CircleAvatar(
-                  backgroundColor: seafoam,
+                  backgroundColor: sand,
                   child: Text(
                     (widget.actor!['name'] as String).characters.first,
-                    style: const TextStyle(color: teal),
+                    style: const TextStyle(color: copper),
                   ),
                 ),
             ],
@@ -169,7 +169,7 @@ class _DiscoverState extends State<Discover> {
                     const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          colors: [night, Color(0xc3113034), Color(0x00113034)],
+                          colors: [night, Color(0xc3222226), Color(0x00222226)],
                           stops: [0, 0.45, 0.92],
                         ),
                       ),
@@ -185,7 +185,7 @@ class _DiscoverState extends State<Discover> {
                             const Text(
                               'HOME & WORKPLACE',
                               style: TextStyle(
-                                color: Color(0xffc5ffeb),
+                                color: Color(0xffffe5c5),
                                 fontSize: 9,
                                 letterSpacing: 1.8,
                                 fontWeight: FontWeight.w800,
@@ -201,7 +201,7 @@ class _DiscoverState extends State<Discover> {
                             TextButton(
                               style: TextButton.styleFrom(
                                 foregroundColor: night,
-                                backgroundColor: mint,
+                                backgroundColor: oat,
                                 minimumSize: const Size(0, 33),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -315,11 +315,11 @@ class _DiscoverState extends State<Discover> {
                                       : categoryOrder.take(8))
                                   .indexed)
                             Material(
-                              color: category == key ? seafoam : Colors.white,
+                              color: category == key ? sand : Colors.white,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(15),
                                 side: BorderSide(
-                                  color: category == key ? teal : line,
+                                  color: category == key ? copper : line,
                                 ),
                               ),
                               child: InkWell(

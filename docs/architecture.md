@@ -86,7 +86,7 @@ docs/                      Architecture, deployment, API and release checklist
 
 ## Product references
 
-Customer discovery uses a location entry point, a category grid, searchable service listings, price and duration cues, and a dedicated booking history. ONECARE has original artwork, teal branding, and separate dispatch and field workflows. [Swiggy](https://play.google.com/store/apps/details?gl=IN&id=in.swiggy.android) [Urban Company](https://play.google.com/store/apps/details?hl=en-IN&id=com.urbanclap.urbanclap) [NoBroker](https://www.nobroker.in/apps/painting-and-cleaning/)
+Customer discovery uses a location entry point, a category grid, searchable service listings, price and duration cues, and a dedicated booking history. ONECARE has original artwork, charcoal and muted copper branding, and separate dispatch and field workflows. [Swiggy](https://play.google.com/store/apps/details?gl=IN&id=in.swiggy.android) [Urban Company](https://play.google.com/store/apps/details?hl=en-IN&id=com.urbanclap.urbanclap) [NoBroker](https://www.nobroker.in/apps/painting-and-cleaning/)
 
 ## Pilot verification
 
