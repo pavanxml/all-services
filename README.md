@@ -16,7 +16,7 @@ See the [architecture and checklist](docs/architecture.md), [API reference](docs
 
 The four mobile projects default to [the Singapore pilot API](https://onecare-pavanxml-api.onrender.com/v1/health). Use test data. Choose **Preview visit route** on the sign-in screen or under Account for a simulated Hyderabad drive. Switch between Customer and Employee, pause or scrub the route. No GPS or booking is needed for this preview.
 
-For an actual visit the customer selects **Choose on map** before confirming. The worker shares a dispatch location before assignment. After acceptance the worker can start **Share live location** on the booking. The customer's map updates while that screen is open. Choose **Track on road map** or **View shortest route** and review the routing disclosure. Location sharing ends on leaving the visit or backgrounding the app. The displayed duration is an estimate without live traffic. See [pilot checks](docs/mobile-ui-checks.md).
+For an actual visit the customer selects **Choose on map** before confirming. The worker shares a dispatch location before assignment. **Accept & share route** accepts a pinned job and starts foreground GPS sharing with Android permission. The route appears automatically on both booking screens with the first shared position. The expand icon opens a full screen map. The customer can book by address alone. Workers can accept without sharing and use **Share live location** later. Sharing ends on leaving the visit or backgrounding the app. Travel time is an estimate without traffic. See [pilot checks](docs/mobile-ui-checks.md).
 
 ## Run locally
 

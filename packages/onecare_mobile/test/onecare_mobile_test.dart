@@ -5,6 +5,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:onecare_mobile/onecare_mobile.dart';
 
 void main() {
+  test('Rider points along the road from the first to the last coordinate', () {
+    final path = RoadPath.parse({
+      'geometry': {
+        'coordinates': [
+          [78, 17],
+          [78.01, 17],
+          [78.01, 16.99],
+        ],
+      },
+      'distance': 2200,
+      'duration': 240,
+    });
+    expect(path.heading(0), closeTo(1.5708, .001));
+    expect(path.heading(1).abs(), closeTo(3.1416, .001));
+    expect(path.heading(.5).isFinite, isTrue);
+  });
   test(
     'Road preview uses the distance-optimized car profile and follows real segments',
     () {

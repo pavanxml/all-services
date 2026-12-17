@@ -158,9 +158,7 @@ async function verify(role) {
       if (pinned) {
         await call('/bookings/'+item.id+'/status',worker.token,{status:'accepted',version:2},'PATCH');
         await call(tracking,worker.token,workerPosition);
-        await page.mouse.move(192,683);
-        await page.mouse.wheel(0,397);
-        await shows(page,'Straight-line distance');
+        await shows(page,'Updated at');
         await screenshot(page,'customer-tracking');
         await call(tracking,worker.token,undefined,'DELETE');
         await shows(page,'Your professional will appear');
@@ -182,18 +180,20 @@ async function verify(role) {
       await shows(page,item.reference);
       await screenshot(page,role);
       await click(page,'View job');
-      for(const [label,status] of [['Accept job','accepted'],['Start service','in_progress'],['Complete service','completed']]){
+      if (pinned) {
+        await page.context().grantPermissions(['geolocation']);
+        await page.context().setGeolocation(workerPosition);
+      }
+      for(const [label,status] of [[pinned?'Accept & share route':'Accept job','accepted'],['Start service','in_progress'],['Complete service','completed']]){
+        if (pinned && status!=='accepted') {
+          await page.mouse.move(374,691);
+          await page.mouse.wheel(0,530);
+        }
         await click(page,label);
         await expect.poll(async()=> (await call('/bookings/'+item.id,buyer.token)).status,{timeout}).toEqual(status);
         if(pinned && status==='accepted'){
-          await page.context().grantPermissions(['geolocation']);
-          await page.context().setGeolocation(workerPosition);
-          await page.mouse.move(188,645);
-          await page.mouse.wheel(0,396);
-          await shows(page,'Share live location');
-          await click(page,'Share live location');
           await expect.poll(async()=> (await call(tracking,buyer.token)).location?.latitude,{timeout:20000}).toEqual(workerPosition.latitude);
-          await shows(page,'Straight-line distance');
+          await shows(page,'Updated at');
           await screenshot(page,role+'-tracking');
           await click(page,'Stop sharing');
           await expect.poll(async()=> (await call(tracking,buyer.token)).location,{timeout:10000}).toBeNull();

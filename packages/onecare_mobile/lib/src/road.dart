@@ -57,6 +57,16 @@ class RoadPath {
     return (point, [point, ...points.skip(i)]);
   }
 
+  double heading(double fraction) {
+    final span = math.min(.04, .012 / lengths.last);
+    final a = remaining(fraction - span).$1;
+    final b = remaining(fraction + span).$1;
+    return math.atan2(
+      (b.longitude - a.longitude) * math.cos(a.latitude * math.pi / 180),
+      b.latitude - a.latitude,
+    );
+  }
+
   // Project GPS onto the closest road segment. Hide the estimate after
   // significant deviation, instead of drawing a line through buildings.
   double? progress(LatLng position) {
@@ -153,11 +163,13 @@ class _RoadScreen extends StatefulWidget {
   const _RoadScreen({
     required this.worker,
     this.route,
+    this.changes,
     this.destination,
     this.live,
     this.name,
   });
   final RoadPath? route;
+  final ValueNotifier<RoadPath?>? changes;
   final LatLng? destination;
   final ValueNotifier<LatLng?>? live;
   final String? name;
@@ -180,6 +192,7 @@ class _RoadScreenState extends State<_RoadScreen> {
   void initState() {
     super.initState();
     widget.live?.addListener(liveUpdate);
+    widget.changes?.addListener(routeUpdate);
     if (demo) unawaited(loadPreview());
   }
 
@@ -211,9 +224,22 @@ class _RoadScreenState extends State<_RoadScreen> {
     if (mounted) setState(() {});
   }
 
+  void routeUpdate() {
+    final fresh = widget.changes?.value;
+    if (mounted && fresh != null) {
+      setState(() => route = fresh);
+      if (loaded) {
+        map.fitCamera(
+          fit([...fresh.points, ?widget.destination, ?widget.live?.value]),
+        );
+      }
+    }
+  }
+
   @override
   void dispose() {
     widget.live?.removeListener(liveUpdate);
+    widget.changes?.removeListener(routeUpdate);
     tick?.cancel();
     map.dispose();
     super.dispose();
@@ -227,8 +253,8 @@ class _RoadScreenState extends State<_RoadScreen> {
 
   Marker pin(LatLng p, IconData icon, Color bg, String text) => Marker(
     point: p,
-    width: 46,
-    height: 46,
+    width: 38,
+    height: 38,
     child: Semantics(
       label: text,
       child: Container(
@@ -242,9 +268,9 @@ class _RoadScreenState extends State<_RoadScreen> {
               offset: Offset(0, 3),
             ),
           ],
-          border: Border.all(color: Colors.white, width: 3.5),
+          border: Border.all(color: Colors.white, width: 2.5),
         ),
-        child: Icon(icon, color: Colors.white, size: 24),
+        child: Icon(icon, color: Colors.white, size: 21),
       ),
     ),
   );
@@ -271,17 +297,16 @@ class _RoadScreenState extends State<_RoadScreen> {
         : road.progress(actual);
     final (projected, remaining) = road.remaining(progress ?? 0);
     final rider = demo ? projected : actual;
-    final arrived =
-        progress != null &&
-        (progress >= 0.999 ||
-            !demo &&
-                distanceKm(
-                      home.latitude,
-                      home.longitude,
-                      rider!.latitude,
-                      rider.longitude,
-                    ) <
-                    0.04);
+    final arrived = demo
+        ? fraction >= 0.999
+        : rider != null &&
+              distanceKm(
+                    home.latitude,
+                    home.longitude,
+                    rider.latitude,
+                    rider.longitude,
+                  ) <
+                  0.04;
     final left = progress == null ? null : (1 - progress) * road.metres;
     final eta = progress == null
         ? null
@@ -380,16 +405,16 @@ class _RoadScreenState extends State<_RoadScreen> {
                             Polyline(
                               points: road.points,
                               color: const Color(0xffa5babe),
-                              strokeWidth: 5,
+                              strokeWidth: 3,
                               borderColor: Colors.white,
                               borderStrokeWidth: 1,
                             ),
                             Polyline(
                               points: remaining,
                               color: const Color(0xff007975),
-                              strokeWidth: 6.5,
+                              strokeWidth: 3.8,
                               borderColor: Colors.white,
-                              borderStrokeWidth: 2.4,
+                              borderStrokeWidth: 1.25,
                             ),
                           ],
                         ),
@@ -401,10 +426,17 @@ class _RoadScreenState extends State<_RoadScreen> {
                             teal,
                             'Service address',
                           ),
-                          if (rider != null && !arrived)
+                          if (rider != null && !arrived && progress != null)
+                            _riderPin(
+                              rider,
+                              road,
+                              progress,
+                              'Service professional',
+                            )
+                          else if (rider != null && !arrived)
                             pin(
                               rider,
-                              Icons.delivery_dining_rounded,
+                              Icons.person_rounded,
                               night,
                               'Service professional',
                             ),
@@ -536,9 +568,7 @@ class _RoadScreenState extends State<_RoadScreen> {
                     Row(
                       children: [
                         squareIcon(
-                          worker
-                              ? Icons.home_rounded
-                              : Icons.delivery_dining_rounded,
+                          worker ? Icons.home_rounded : Icons.route_rounded,
                           size: 46,
                         ),
                         const SizedBox(width: 11),
@@ -552,7 +582,7 @@ class _RoadScreenState extends State<_RoadScreen> {
                                 rider == null
                                     ? 'Return to the booking for updates.'
                                     : progress == null
-                                    ? 'Return to the booking to request a fresh route.'
+                                    ? 'Waiting for an updated route.'
                                     : worker
                                     ? 'Service address · ${demo ? 'Gachibowli' : 'customer pin'}'
                                     : widget.name ??

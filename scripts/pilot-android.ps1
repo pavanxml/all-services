@@ -3,7 +3,7 @@ param(
   [ValidateSet('customer','partner','employee','admin-mobile')]
   [string[]]$Applications = @('customer','partner','employee','admin-mobile'),
   [Parameter(Mandatory=$true)][int]$BuildNumber,
-  [string]$Version='1.0.2',
+  [string]$Version='1.0.3',
   [switch]$UseExistingBuild,
   [switch]$Upload,
   [string]$Device

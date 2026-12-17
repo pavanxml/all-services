@@ -778,11 +778,17 @@ class _BookServiceState extends State<BookService> {
                     ),
                 ],
               ),
-              if (location != null)
+              if (location != null) ...[
                 Text(
                   "Map pin set · ${km(pinDistance(widget.city, location!))} from ${widget.city['name']} centre",
                   style: const TextStyle(fontSize: 12, color: muted),
                 ),
+                const SizedBox(height: 6),
+                const Text(
+                  'A pinned booking shows the live route once your professional shares their location. Valhalla (FOSSGIS) receives both map points and logs route requests. Remove the pin to book with an address only.',
+                  style: TextStyle(fontSize: 12, height: 1.4, color: muted),
+                ),
+              ],
               const SizedBox(height: 9),
               TextField(
                 controller: notes,

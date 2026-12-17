@@ -525,6 +525,14 @@ class BookingDetail extends StatefulWidget {
 class _BookingDetailState extends State<BookingDetail> {
   String get root => '/bookings/${widget.bookingId}';
   bool working = false;
+  bool shareOnAcceptance = false;
+  final scroll = ScrollController();
+  bool takeShareIntent() {
+    final enabled = shareOnAcceptance;
+    shareOnAcceptance = false;
+    return enabled;
+  }
+
   int revision = 0;
 
   @override
@@ -540,6 +548,7 @@ class _BookingDetailState extends State<BookingDetail> {
   @override
   void dispose() {
     widget.changes.removeListener(_refresh);
+    scroll.dispose();
     super.dispose();
   }
 
@@ -609,18 +618,43 @@ class _BookingDetailState extends State<BookingDetail> {
             children: [
               Expanded(
                 child: ListView(
+                  controller: scroll,
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                   children: remoteList(snapshot, retry, (item) {
                     final status = item['status'] as String;
                     final customer = widget.workspace == Workspace.customer;
                     final admin = widget.workspace == Workspace.admin;
                     final owner = item['customer_id'] == widget.actor['id'];
+                    final worker =
+                        !admin &&
+                        !customer &&
+                        item['assigned_to'] == widget.actor['id'];
+                    final pinned =
+                        item['latitude'] != null && item['longitude'] != null;
+                    final offerRoute = pinned && worker && status == 'assigned';
+                    final liveVisit =
+                        pinned &&
+                        (worker || (customer && owner)) &&
+                        (status == 'accepted' || status == 'in_progress');
                     final next = {
                       'assigned': ('accepted', 'Accept job'),
                       'accepted': ('in_progress', 'Start service'),
                       'in_progress': ('completed', 'Complete service'),
                     }[status];
                     return [
+                      if (liveVisit) ...[
+                        Tiles(
+                          child: _VisitMap(
+                            key: ValueKey(item['id']),
+                            item: item,
+                            api: widget.api,
+                            worker: worker,
+                            owner: customer && owner,
+                            takeShareIntent: takeShareIntent,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       _ServiceBanner(
                         item,
                         caption: item['reference'] as String,
@@ -638,7 +672,47 @@ class _BookingDetailState extends State<BookingDetail> {
                               : () => run(() => dispatch(item)),
                           child: const Text('Assign booking'),
                         ),
-                      if (!admin && !customer && next != null)
+                      if (offerRoute) ...[
+                        const Text(
+                          'Share your location with this customer while this visit is open. Valhalla (FOSSGIS) receives both map points and logs route requests.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.45,
+                            color: muted,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: working
+                              ? null
+                              : () => run(() async {
+                                  shareOnAcceptance = true;
+                                  try {
+                                    await widget.api.transition(
+                                      item,
+                                      'accepted',
+                                    );
+                                    if (mounted && scroll.hasClients) {
+                                      scroll.jumpTo(0);
+                                    }
+                                  } catch (_) {
+                                    shareOnAcceptance = false;
+                                    rethrow;
+                                  }
+                                }),
+                          icon: const Icon(Icons.route_rounded),
+                          label: const Text('Accept & share route'),
+                        ),
+                        TextButton(
+                          onPressed: working
+                              ? null
+                              : () => run(() async {
+                                  shareOnAcceptance = false;
+                                  await widget.api.transition(item, 'accepted');
+                                }),
+                          child: const Text('Accept without sharing'),
+                        ),
+                      ] else if (!admin && !customer && next != null)
                         FilledButton(
                           onPressed: working
                               ? null
@@ -697,8 +771,7 @@ class _BookingDetailState extends State<BookingDetail> {
                                 item['notes'] as String,
                               ),
                             const SizedBox(height: 10),
-                            if (item['latitude'] != null &&
-                                item['longitude'] != null)
+                            if (pinned && !liveVisit)
                               _VisitMap(
                                 key: ValueKey(item['id']),
                                 item: item,
@@ -709,7 +782,7 @@ class _BookingDetailState extends State<BookingDetail> {
                                     item['assigned_to'] == widget.actor['id'],
                                 owner: owner,
                               )
-                            else
+                            else if (!pinned)
                               SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton.icon(
