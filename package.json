@@ -1,0 +1,13 @@
+{
+  "name": "onecare",
+  "private": true,
+  "workspaces": ["apps/api", "apps/admin-web"],
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "build": "npm run build -w @onecare/api && npm run build -w @onecare/admin-web",
+    "test": "npm test -w @onecare/api",
+    "dev:api": "npm run dev -w @onecare/api",
+    "dev:web": "npm run dev -w @onecare/admin-web",
+    "test:browser": "npm run test:browser -w @onecare/admin-web"
+  }
+}

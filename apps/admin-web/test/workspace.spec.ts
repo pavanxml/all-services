@@ -1,0 +1,53 @@
+import { expect, test } from '@playwright/test';
+
+const password = process.env.DEMO_PASSWORD;
+const api = (process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:4100') + '/v1';
+
+test('the web administrator sees and dispatches a booking created through the same API', async ({ page, request }) => {
+  test.skip(!password, 'Start the local demo API and set DEMO_PASSWORD');
+  const login = await request.post(api + '/auth/login', { data: {
+    email: 'customer@onecare.test', password, expectedRole: 'customer',
+  } });
+  expect(login.ok()).toBeTruthy();
+  const { token } = await login.json();
+  const scheduledAt = new Date(Date.now() + (8 * 24 + new Date().getSeconds()) * 3_600_000).toISOString();
+  const created = await request.post(api + '/bookings', { headers: { Authorization: 'Bearer ' + token }, data: {
+    cityId: 'hyderabad', serviceId: 'leak-repair', pin: '500032', address: 'Dashboard integration fixture',
+    scheduledAt, idempotencyKey: crypto.randomUUID(),
+  } });
+  expect(created.status()).toBe(201);
+  const booking = await created.json();
+
+  await page.goto('/');
+  await page.getByLabel('Email address').fill('admin@onecare.test');
+  await page.getByLabel('Password').fill(password!);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await page.getByRole('navigation').getByRole('button', { name: 'Bookings', exact: true }).click();
+  await page.getByRole('button', { name: booking.reference, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Booking details' });
+  await dialog.getByLabel('Assign provider or employee').selectOption({ label: 'Priya Reddy · Employee' });
+  await dialog.getByRole('button', { name: 'Assign booking' }).click();
+  await expect(dialog).toBeHidden();
+  const actual = await request.get(api + '/bookings/' + booking.id, { headers: { Authorization: 'Bearer ' + token } });
+  expect(await actual.json()).toMatchObject({ status: 'assigned', assigned_name: 'Priya Reddy' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Overview' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await expect.poll(() => page.locator('html').evaluate((root) => root.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.ONECARE_SCREENSHOT_PATH) {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.screenshot({ path: process.env.ONECARE_SCREENSHOT_PATH, fullPage: true });
+  }
+  await request.patch(api + '/bookings/' + booking.id + '/status', { headers: { Authorization: 'Bearer ' + token },
+    data: { status: 'cancelled', version: 2 } });
+  await page.getByRole('navigation').getByRole('button', { name: 'Coverage' }).click();
+  await page.getByLabel('City', { exact: true }).selectOption('hyderabad');
+  await expect(page.getByRole('heading', { name: 'Hyderabad service area' })).toBeVisible();
+  await page.getByRole('button', { name: 'Load street map' }).click();
+  await expect(page.locator('.coverage-map.leaflet-container')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'OpenStreetMap contributors' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save coverage' }).click();
+  await expect(page.getByText('Coverage saved for Hyderabad')).toBeVisible();
+});

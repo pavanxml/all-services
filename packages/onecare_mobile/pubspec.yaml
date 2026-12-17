@@ -1,0 +1,24 @@
+name: onecare_mobile
+description: Shared mobile components for the ONECARE apps.
+publish_to: none
+version: 1.0.0
+environment:
+  sdk: ^3.12.2
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.5.0
+  intl: ^0.20.2
+  url_launcher: ^6.3.2
+  file_selector: ^1.0.3
+  geolocator: ^14.0.2
+  flutter_map: ^8.4.0
+  latlong2: ^0.9.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/technician.webp

@@ -1,0 +1,173 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
+import { coordinates, distanceProjection, recentLocation } from './coverage';
+import { transaction } from './database';
+import { Actor, audit, city, id, sha256, validate } from './security';
+
+const statuses = ['requested', 'assigned', 'accepted', 'in_progress', 'completed', 'cancelled'] as const;
+type Status = typeof statuses[number];
+const active = ['assigned', 'accepted', 'in_progress'];
+const scope = `(
+  ($1='admin' AND ($3::text IS NULL OR b.city_id=$3)) OR
+  ($1='customer' AND (b.customer_id=$2 OR EXISTS (
+    SELECT 1 FROM organization_members member WHERE member.organization_id=b.organization_id AND member.user_id=$2
+  ))) OR ($1 IN ('partner','employee') AND b.assigned_to=$2)
+)`;
+const publicBooking = `b.id,b.reference,b.status,b.version,b.scheduled_at,b.created_at,b.updated_at,
+  b.address,b.pin,b.notes,b.latitude,b.longitude,b.city_id,c.name AS city_name,b.organization_id,o.name AS organization_name,
+  b.customer_id,u.name AS customer_name,b.assigned_to,a.name AS assigned_name,b.service_id,s.name AS service_name,
+  s.category_id,b.net_paise,b.tax_paise,b.net_paise+b.tax_paise AS total_paise,b.currency,
+  b.gst_bps, p.status AS payment_status, p.mode AS payment_mode`;
+const joins = `JOIN cities c ON c.id=b.city_id JOIN services s ON s.id=b.service_id
+  JOIN users u ON u.id=b.customer_id LEFT JOIN users a ON a.id=b.assigned_to
+  LEFT JOIN organizations o ON o.id=b.organization_id LEFT JOIN payments p ON p.booking_id=b.id`;
+const date = z.iso.datetime({ offset: true });
+const draft = z.strictObject({
+  cityId: city, serviceId: city, pin: z.string().regex(/^[1-9]\d{5}$/),
+  address: z.string().trim().min(8).max(240), scheduledAt: date,
+  notes: z.string().trim().max(500).optional(), organizationId: id.optional(),
+  idempotencyKey: id, location: coordinates.optional(),
+});
+const transition = z.strictObject({ status: z.enum(statuses), version: z.number().int().positive(), assigneeId: id.optional() });
+
+const args = (actor: Actor) => [actor.role, actor.id, actor.city_id];
+
+export async function visibleBooking(db: Pool | PoolClient, actor: Actor, bookingId: string, lock = false) {
+  const { rows: [booking] } = await db.query(
+    `SELECT ${publicBooking} FROM bookings b ${joins} WHERE ${scope} AND b.id=$4 ${lock ? 'FOR UPDATE OF b' : ''}`,
+    [...args(actor), bookingId],
+  );
+  if (!booking) throw new NotFoundException('Booking not found');
+  return booking;
+}
+
+export async function bookings(db: Pool, actor: Actor, query: unknown) {
+  const filter = validate(z.strictObject({
+    city: city.optional(), status: z.enum(statuses).optional(),
+    page: z.coerce.number().int().min(1).max(10000).default(1),
+  }), query);
+  const values = [...args(actor), filter.city ?? null, filter.status ?? null, (filter.page - 1) * 50];
+  const { rows } = await db.query(
+    `SELECT ${publicBooking} FROM bookings b ${joins} WHERE ${scope}
+     AND ($4::text IS NULL OR b.city_id=$4) AND ($5::text IS NULL OR b.status=$5)
+     ORDER BY b.created_at DESC,b.id OFFSET $6 LIMIT 51`, values,
+  );
+  return { items: rows.slice(0, 50), page: filter.page, hasMore: rows.length > 50 };
+}
+
+async function logStatus(db: PoolClient, actor: Actor, booking: { id: string; status: Status; version: number; city_id: string; reference: string; customer_id: string; assigned_to: string | null }) {
+  // Serialize event sequence allocation so a committed cursor never skips a slower transaction.
+  await db.query('SELECT pg_advisory_xact_lock(48162913)');
+  await db.query('INSERT INTO booking_events (booking_id,actor_id,status,version) VALUES ($1,$2,$3,$4)',
+    [booking.id, actor.id, booking.status, booking.version]);
+  await audit(db, actor, 'booking.' + booking.status, 'booking', booking.id, booking.city_id, { version: booking.version });
+  const recipients = [...new Set([booking.customer_id, booking.assigned_to].filter((value): value is string => Boolean(value)))];
+  await db.query(
+    `INSERT INTO notifications (user_id,booking_id,title,message)
+     SELECT unnest($1::uuid[]),$2,'Booking update',$3`,
+    [recipients, booking.id, booking.reference + ' · ' + booking.status.replaceAll('_', ' ')],
+  );
+}
+
+export function createBooking(pool: Pool, actor: Actor, body: unknown) {
+  const input = validate(draft, body);
+  const digest = sha256(JSON.stringify(input));
+  return transaction(pool, async (db) => {
+    await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [actor.id]);
+    const { rows: [existing] } = await db.query(
+      'SELECT id,request_hash FROM bookings WHERE customer_id=$1 AND idempotency_key=$2',
+      [actor.id, input.idempotencyKey],
+    );
+    if (existing) {
+      if (existing.request_hash !== digest) throw new ConflictException('This request key is already in use');
+      return visibleBooking(db, actor, existing.id);
+    }
+    if (Date.parse(input.scheduledAt) <= Date.now() || Date.parse(input.scheduledAt) > Date.now() + 90 * 864e5) {
+      throw new BadRequestException('Choose an appointment within the next 90 days');
+    }
+    if (input.organizationId) {
+      const member = await db.query('SELECT 1 FROM organization_members WHERE user_id=$1 AND organization_id=$2', [actor.id, input.organizationId]);
+      if (!member.rowCount) throw new ForbiddenException('You are not a member of this organization');
+    }
+    const { rows: [price] } = await db.query(
+      `SELECT cs.price_paise,cs.gst_bps FROM city_services cs JOIN cities c ON c.id=cs.city_id
+       JOIN city_pins p ON p.city_id=c.id WHERE cs.city_id=$1 AND cs.service_id=$2 AND p.pin=$3 AND cs.active AND c.active
+       AND ($4::float IS NULL OR distance_km(c.center_lat,c.center_lng,$4,$5)<=c.radius_km)`,
+      [input.cityId, input.serviceId, input.pin, input.location?.latitude ?? null, input.location?.longitude ?? null],
+    );
+    if (!price) throw new BadRequestException('That service is unavailable at this PIN code or map pin');
+    const { rows: [booking] } = await db.query(
+      `INSERT INTO bookings (customer_id,organization_id,city_id,service_id,scheduled_at,address,pin,notes,
+        net_paise,tax_paise,gst_bps,idempotency_key,request_hash,latitude,longitude)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+      [actor.id, input.organizationId, input.cityId, input.serviceId, input.scheduledAt, input.address, input.pin,
+        input.notes, price.price_paise, Math.round(price.price_paise * price.gst_bps / 10000),
+        price.gst_bps, input.idempotencyKey, digest, input.location?.latitude, input.location?.longitude],
+    );
+    await logStatus(db, actor, booking);
+    return visibleBooking(db, actor, booking.id);
+  });
+}
+
+export function changeBooking(pool: Pool, actor: Actor, bookingId: string, body: unknown) {
+  const input = validate(transition, body);
+  return transaction(pool, async (db) => {
+    const booking = await visibleBooking(db, actor, bookingId, true);
+    if (input.version !== booking.version) throw new ConflictException('The booking changed. Refresh and try again.');
+    const current = booking.status as Status;
+    const allowed = {
+      customer: booking.customer_id === actor.id && ['requested', 'assigned', 'accepted'].includes(current) ? ['cancelled'] : [],
+      admin: current === 'requested' ? ['assigned', 'cancelled'] : ['assigned', 'accepted'].includes(current) ? ['cancelled'] : [],
+      employee: { assigned: ['accepted'], accepted: ['in_progress'], in_progress: ['completed'] }[current as string] ?? [],
+      partner: { assigned: ['accepted'], accepted: ['in_progress'], in_progress: ['completed'] }[current as string] ?? [],
+    };
+    if (!allowed[actor.role].includes(input.status)) throw new ConflictException('This booking transition is unavailable');
+    if ((input.status === 'assigned') !== Boolean(input.assigneeId)) {
+      throw new BadRequestException('An assignee is required only when dispatching a booking');
+    }
+    if (input.assigneeId) {
+      const { rowCount } = await db.query(
+        `SELECT u.id FROM users u LEFT JOIN partner_profiles p ON p.user_id=u.id
+         WHERE u.id=$1 AND u.city_id=$2 AND u.active AND (u.role='employee' OR (u.role='partner' AND p.status='approved'))
+         FOR UPDATE OF u`, [input.assigneeId, booking.city_id],
+      );
+      if (!rowCount) throw new BadRequestException('Choose an active employee or approved partner in this city');
+      if (booking.latitude !== null) {
+        const nearby = await db.query(
+          `SELECT 1 FROM users u JOIN cities c ON c.id=u.city_id ${recentLocation}
+           WHERE u.id=$1 AND ${distanceProjection}<=c.dispatch_km`,
+          [input.assigneeId, booking.latitude, booking.longitude],
+        );
+        if (!nearby.rowCount) throw new BadRequestException('The assignee needs a recent location within dispatch range');
+      }
+      const overlapping = await db.query(
+        `SELECT 1 FROM bookings b JOIN services s ON s.id=b.service_id
+         JOIN services candidate ON candidate.id=$3
+         WHERE b.assigned_to=$1 AND b.status=ANY($4::text[])
+         AND tstzrange(b.scheduled_at,b.scheduled_at+make_interval(mins => s.duration_minutes)) &&
+             tstzrange($2::timestamptz,$2::timestamptz+make_interval(mins => candidate.duration_minutes))`,
+        [input.assigneeId, booking.scheduled_at, booking.service_id, active],
+      );
+      if (overlapping.rowCount) throw new ConflictException('The assignee has a conflicting appointment');
+    }
+    if (input.status === 'cancelled' && booking.payment_status === 'paid') {
+      throw new ConflictException('Contact support to resolve a paid booking');
+    }
+    const { rows: [updated] } = await db.query(
+      `UPDATE bookings SET status=$1,assigned_to=coalesce($2,assigned_to),updated_at=now(),version=version+1
+       WHERE id=$3 RETURNING *`, [input.status, input.assigneeId ?? null, booking.id],
+    );
+    await logStatus(db, actor, updated);
+    return visibleBooking(db, actor, booking.id);
+  });
+}
+
+export async function bookingEvents(db: Pool, actor: Actor, current: string) {
+  const { rows } = await db.query(
+    `SELECT e.id,e.booking_id,e.status,e.version,e.created_at FROM booking_events e
+     JOIN bookings b ON b.id=e.booking_id WHERE ${scope} AND e.id>$4 ORDER BY e.id LIMIT 100`,
+    [...args(actor), current],
+  );
+  return rows;
+}

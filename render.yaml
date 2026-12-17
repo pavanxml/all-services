@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: onecare-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: '1'
+      - key: PAYMENT_MODE
+        value: disabled
+  - type: web
+    name: onecare-admin
+    runtime: static
+    buildCommand: npm ci && npm run build -w @onecare/admin-web
+    staticPublishPath: ./apps/admin-web/out
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
