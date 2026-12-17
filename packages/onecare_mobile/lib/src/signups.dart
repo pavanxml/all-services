@@ -5,9 +5,14 @@ Future<void> reviewSignups(
   OnecareApi api,
   VoidCallback refresh,
 ) async {
-  await Navigator.of(
-    context,
-  ).push<void>(MaterialPageRoute(builder: (_) => _SignupQueue(api: api)));
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => WorkspaceScope(
+        workspace: Workspace.admin,
+        child: _SignupQueue(api: api),
+      ),
+    ),
+  );
   if (context.mounted) refresh();
 }
 

@@ -383,6 +383,8 @@ void main() {
     expect(find.text('Sign up'), findsNothing);
     await login(t);
     await tap(t, find.text('Pending signups'));
+    expect(find.text('Admin'), findsOneWidget);
+    expect(find.text('Customer'), findsNothing);
     await tap(t, find.text('Decline'));
     await tap(t, find.text('Cancel'));
     expect(api.decision, isNull);
