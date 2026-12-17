@@ -1,7 +1,43 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onecare_mobile/onecare_mobile.dart';
 
 void main() {
+  test(
+    'Road preview uses the distance-optimized car profile and follows real segments',
+    () {
+      final request = roadRequest(
+        const LatLng(17.46, 78.35),
+        const LatLng(17.44, 78.37),
+      );
+      expect(request['costing_options']['auto']['shortest'], true);
+      expect(request['locations'][0]['lat'], 17.46);
+      final path = RoadPath.parse(
+        jsonDecode(File('assets/route-preview.json').readAsStringSync())
+            as Data,
+      );
+      expect(path.points.length, greaterThan(100));
+      expect(path.metres, inInclusiveRange(4700, 4900));
+      final sample = path.remaining(0.62);
+      expect(path.progress(sample.$1), closeTo(0.62, 0.0001));
+      expect(sample.$2.length, lessThan(path.points.length));
+      expect(path.progress(const LatLng(23.00, 78.44)), isNull);
+      expect(
+        path.remaining(1).$1.latitude,
+        closeTo(path.points.last.latitude, 0.000001),
+      );
+    },
+  );
+  test('Reject invalid geometry', () {
+    expect(
+      () => RoadPath.parse({
+        'geometry': {'coordinates': []},
+      }),
+      throwsFormatException,
+    );
+  });
   test('pin distance uses the same 6371 km sphere as PostgreSQL', () {
     expect(distanceKm(17.385, 78.487, 17.385, 78.487), 0);
     expect(distanceKm(0, 0, 0, 1), closeTo(111.1949266, 0.000001));

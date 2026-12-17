@@ -1581,6 +1581,12 @@ class _AccountState extends State<Account> {
     title: 'Your account',
     children: [
       _Profile(widget.actor, widget.workspace),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+        onPressed: () => showRoadPreview(context, widget.workspace),
+        icon: const Icon(Icons.route_outlined),
+        label: const Text('Preview visit route'),
+      ),
       const SizedBox(height: 16),
       if (widget.workspace == Workspace.customer) ...[
         RemotePage<List<Data>>(

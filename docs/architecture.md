@@ -52,6 +52,8 @@ docs/                      Architecture, deployment, API and release checklist
 | categories, services, city_services | Extensible service catalog; city-specific prices, tax configuration and availability. |
 | partner_profiles, partner_evidence | Provider approval and review history; private evidence references. |
 | bookings | Customer and optional organization, originating city/service, assignee, appointment, address, optional coordinate pin, quote snapshot, version and lifecycle state. |
+| authenticators, authenticator_setups | AES-GCM protected secrets bound to a user, expiring setup bound to a session, replay counters and hashed recovery codes. |
+| visit_locations | Latest consented worker position for one active booking. Session-linked with a 60-second freshness limit. |
 | worker_locations | Current foreground location with timed expiry. A worker can remove their location at any time. Historical travel paths are outside the pilot. |
 | booking_events | Monotonic durable sequence and actor, committed alongside lifecycle mutations; event payload is scoped by booking visibility. |
 | payments, payment_events | Booking, mode, provider references, amounts and status; unique webhook event identity. |
@@ -81,8 +83,12 @@ docs/                      Architecture, deployment, API and release checklist
 - [x] Explicit disabled and sandbox payment modes, Razorpay test Payment Links configuration and test webhook handling.
 - [x] Subscription plan and cancellable single-use trial.
 - [ ] Connect merchant test credentials and exercise live sandbox webhook delivery. Add production refund and reconciliation handling before activating real money.
-- [ ] Connect push and cloud object storage. Add password recovery, staff MFA and organization membership management for production.
-- [ ] Verify hosted deployment, mobile release signing and physical-device permissions, and complete service-specific and India compliance sign-off before launch.
+- [ ] Connect push and cloud object storage. Add password reset, mandatory staff MFA and organization membership management for production.
+- [ ] Verify store signing and complete service-specific and India compliance sign-off before launch.
+
+- [x] Hosted NestJS API on Render Free, limited Neon role and role-specific test flows.
+- [x] Opt-in authenticator codes, session-bound setup, rate limits and single-use recovery codes.
+- [x] Foreground visit tracking, physical GPS consent and stop-sharing check.
 
 ## Product references
 
@@ -92,13 +98,13 @@ Customer discovery uses a location entry point, a category grid, searchable serv
 
 | Check | Local result |
 | --- | --- |
-| PostgreSQL HTTP integration | Four tests passed. They cover session revocation, city and ownership scoping, idempotent B2B creation, versioned booking changes, booking event delivery, sandbox payments and GST snapshots, partner evidence, support and radius-based coverage. |
+| PostgreSQL HTTP integration | Six test groups passed. They cover session revocation, city and ownership scoping, idempotent B2B creation, versioned booking changes, booking event delivery, sandbox payments and GST snapshots, partner evidence, support and radius-based coverage. |
 | Four Flutter application roles | All four entry-point roles passed the shared live API test. It created two customer bookings, dispatched them from mobile Admin, completed them through the Partner and Employee clients, and verified the final customer state. All four app projects passed analysis and their test suites. |
 | Customer interface | The built Flutter app rendered the live Hyderabad catalog and passed guest sign-in, booking form and OpenStreetMap pin selection in a mobile-sized browser. |
 | Admin interface | The responsive Next.js dashboard passed login, booking dispatch, narrow viewport, and saving a city coverage area in Playwright against the same API. |
 | Production package checks | NestJS compilation and Next.js static export passed. The npm production dependency audit returned zero known advisories at the time of testing. |
-| Customer Android package | The debug APK built successfully. Its embedded app identifier, teal launcher icon and customer artwork were checked. The USB device run is pending. |
-| Launch checks | Hosted services, signed iOS release, physical-device permissions, external payment provider sandbox and production integrations remain pending. |
+| Customer Android package | The debug APK built successfully. Its embedded app identifier, teal launcher icon and customer artwork were checked. The four ARM64 pilot apps were tested on a physical Android device using wireless debugging. |
+| Launch checks | Signed store releases, external payment provider testing and full production compliance remain pending. |
 
 ## External credentials and decisions
 

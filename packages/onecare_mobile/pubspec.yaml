@@ -26,6 +26,7 @@ flutter:
     - assets/neighbourhood.webp
     - assets/categories.webp
     - assets/OFL.txt
+    - assets/route-preview.json
   fonts:
     - family: Manrope
       fonts:

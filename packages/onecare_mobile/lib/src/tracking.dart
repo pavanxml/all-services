@@ -18,7 +18,14 @@ class _VisitMap extends StatefulWidget {
 class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
   final controller = MapController();
   Timer? ticker, expiry;
-  LatLng? person;
+  final live = ValueNotifier<LatLng?>(null);
+  LatLng? get person => live.value;
+  set person(LatLng? value) {
+    live.value = value;
+  }
+
+  RoadPath? road;
+  bool routing = false;
   String? notice, updated;
   bool sharing = false, busy = false, foreground = true, tileError = false;
   int turn = 0, tileRevision = 0;
@@ -84,6 +91,7 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
     turn++;
     expiry?.cancel();
     if (sharing) unawaited(remove(widget.api, path));
+    road = null;
     sharing = false;
     person = null;
     updated = null;
@@ -95,6 +103,7 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     ticker?.cancel();
     stop();
+    live.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -112,7 +121,11 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
     } else {
       controller.fitCamera(
         CameraFit.bounds(
-          bounds: LatLngBounds(destination, person!),
+          bounds: LatLngBounds.fromPoints([
+            destination,
+            person!,
+            ...?road?.points,
+          ]),
           padding: const EdgeInsets.all(45),
           maxZoom: 16,
         ),
@@ -154,6 +167,7 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
       setState(() {
         notice = null;
         person = location == null || seconds <= 0 ? null : pin(location);
+        if (person == null) road = null;
         updated = person == null
             ? null
             : DateFormat('HH:mm:ss').format(
@@ -166,6 +180,7 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
         expiry = Timer(Duration(seconds: seconds), () {
           if (mounted) {
             setState(() {
+              road = null;
               person = null;
               updated = null;
             });
@@ -187,6 +202,68 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
       busy = false;
       if (mounted && widget.worker) setState(() {});
     }
+  }
+
+  Future<void> openRoad() async {
+    final start = person;
+    if (routing || start == null) return;
+    RoadPath? path = road;
+    if (path == null || path.progress(start) == null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Show the shortest drive?'),
+          content: const Text(
+            'The worker and visit pins will be sent to the Valhalla routing service (FOSSGIS). It logs route requests. The time estimate excludes traffic.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep pins only'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Show route'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || ok != true || person == null) return;
+      final generation = turn;
+      setState(() => routing = true);
+      try {
+        path = await requestRoad(person!, destination);
+        if (!mounted || generation != turn || person == null) return;
+        setState(() => road = path);
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Road route unavailable. The live pins are still shown.',
+              ),
+            ),
+          );
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => routing = false);
+      }
+    }
+    if (!mounted || person == null) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _RoadScreen(
+          worker: widget.worker,
+          route: path,
+          destination: destination,
+          live: live,
+          name: widget.item['assigned_name'] as String?,
+        ),
+      ),
+    );
+    if (mounted) fit();
   }
 
   Future<void> directions() async {
@@ -241,6 +318,7 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final point = destination;
+    final progress = person == null ? null : road?.progress(person!);
     final workerName = widget.worker
         ? 'You'
         : (widget.item['assigned_name'] as String? ?? 'Service professional');
@@ -296,6 +374,18 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
                           }
                         },
                       ),
+                      if (progress != null)
+                        PolylineLayer(
+                          polylines: [
+                            Polyline(
+                              points: road!.remaining(progress).$2,
+                              strokeWidth: 5,
+                              borderColor: Colors.white,
+                              borderStrokeWidth: 2,
+                              color: teal,
+                            ),
+                          ],
+                        ),
                       MarkerLayer(
                         markers: [
                           marker(
@@ -397,6 +487,20 @@ class _VisitMapState extends State<_VisitMap> with WidgetsBindingObserver {
                     : 'Share your position with this customer while this visit is open. Sharing stops when you leave the screen or background the app.'),
             style: const TextStyle(fontSize: 13, height: 1.45, color: muted),
           ),
+          if (person != null) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: routing ? null : openRoad,
+              icon: const Icon(Icons.route_rounded),
+              label: Text(
+                routing
+                    ? 'Finding route…'
+                    : widget.worker
+                    ? 'View shortest route'
+                    : 'Track on road map',
+              ),
+            ),
+          ],
           if (widget.worker) ...[
             const SizedBox(height: 10),
             FilledButton.tonalIcon(

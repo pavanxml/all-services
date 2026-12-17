@@ -6,6 +6,8 @@ Base path `/v1`. Authenticated routes require `Authorization: Bearer <token>`. L
 | --- | --- |
 | Status and providers | `GET /health`, `GET /capabilities` |
 | Authentication | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /me` |
+| Authenticator | `GET /auth/factor`, `POST /auth/factor/setup`, `POST /auth/factor/confirm` |
+| Active visit | `GET /bookings/:id/tracking`, `POST /bookings/:id/tracking`, `DELETE /bookings/:id/tracking` |
 | Catalog and coverage | `GET /cities`, `GET /catalog/:city`, `PATCH /admin/coverage/:city` |
 | Bookings | `GET /bookings`, `POST /bookings`, `GET /bookings/:id`, `PATCH /bookings/:id/status`, `GET /events/bookings` |
 | Dispatch | `GET /admin/bookings/:id/assignees`, `GET /admin/assignees/:city`, `POST /worker/location`, `DELETE /worker/location`, `GET /bookings/:id/map` |
@@ -23,3 +25,13 @@ Booking state moves through `requested → assigned → accepted → in_progress
 The booking stream sends SSE records with a numeric event ID. Provide `Last-Event-ID` or `?after=<id>` to resume. Streams close periodically for reauthentication. Polling and read endpoints remain available after a disconnected stream.
 
 Razorpay test webhook requires the original signed JSON body, `X-Razorpay-Signature`, and `X-Razorpay-Event-Id`. The configured event is `payment_link.paid`. ONECARE verifies gateway amount and currency and deduplicates event IDs before generating the sandbox invoice preview.
+
+## Two-step sign-in
+
+An enrolled account with the correct password and workspace receives `{"requiresOtp":true}` until the login request includes a fresh `code`. A challenge has no bearer token. A single-use recovery code can replace the authenticator code. Five failed attempts lock the account factor for ten minutes.
+
+Setup requires a current session and password, plus the current factor when replacing an existing key. A login with a recovery code permits replacement with the password for five minutes. Enter the private setup key into a time-based authenticator within ten minutes. Confirm from the same session with a six-digit code. Other sessions expire on confirmation. Save the eight recovery codes immediately. The API stores hashes only. Never log response bodies for authentication calls.
+
+## Visit map
+
+A customer pins the service address while booking. Dispatch eligibility uses a separate location record. Only the accepted, assigned worker can post a visit position, and only the worker or the individual booking owner can read it. A valid POST body has numeric latitude and longitude. The customer polls every ten seconds while the active visit screen is open. The worker sends foreground updates at approximately fifteen-second intervals after opting in. No point is returned after sixty seconds without an update. The worker can stop sharing with DELETE. Finishing or cancelling the booking removes the point. No trip history is recorded. Distances are straight-line estimates. External directions share the destination and, when allowed, origin with OpenStreetMap.

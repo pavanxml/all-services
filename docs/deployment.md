@@ -2,11 +2,12 @@
 
 ## No-cost hosted pilot
 
-1. Push the source from an account with write access to the selected repository. Connect the Git repository to Neon, Render and the chosen static host through their dashboards.
-2. Create a Neon free project and copy its connection URL. Use TLS and a database role intended for ONECARE. The API needs schema migration permissions on first launch. An account operator may use a separate migration principal and provision a runtime role before launch.
-3. Create a Render Blueprint from `render.yaml`. Use the free API instance. Set `DATABASE_URL` as a secret and set `CORS_ORIGINS` to the exact HTTPS dashboard origin. Set `NEXT_PUBLIC_API_URL` to the HTTPS API origin and redeploy the dashboard if it changes.
-4. Provision the first administrator from a trusted local terminal with the hosted DSN and `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` and `BOOTSTRAP_ADMIN_PHONE` in its environment. Run `npm run seed -w @onecare/api`. Provision employee and partner users through the authenticated staff endpoint.
-5. Use Vercel Hobby for an eligible personal or non-commercial preview. The root Vercel configuration publishes the static Next.js export. Use Render Static Site for the commercial pilot within Render's allowance. Verify `/v1/health`, sign-in, CORS, booking, dispatch and notification delivery once both URLs resolve.
+1. Reuse the existing repository, Neon database and Render Free Docker web service. The pilot uses Singapore. Do not create another project or apply the full blueprint on top of an existing service.
+2. Apply ordered SQL migrations as the owner. The Render service uses the limited `onecare_api` role, verified TLS and `SCHEMA_MODE=verify`. Readiness checks require all five migrations. Keep the owner connection out of the web service.
+3. Keep `DATABASE_URL` and a random `MFA_KEY` in the service environment. Back up the key securely before recreating a service. Replacing it without re-encryption breaks existing authenticators. Keep `PAYMENT_MODE=disabled` until all Razorpay test secrets are supplied. Hosted configuration rejects local simulated settlement.
+4. The current dashboard is served locally. Build with `NEXT_PUBLIC_API_URL=https://onecare-pavanxml-api.onrender.com` and serve the export on port 3000 using `node scripts/preview-mobile.mjs admin-web 3000`. Allow only the actual dashboard origins via `CORS_ORIGINS`. Native clients use HTTPS directly.
+5. On code changes check CI, deploy deliberately from the existing Render service, then verify health, capabilities and a scoped booking. Automatic backend deployment is off.
+6. In PowerShell use `scripts/pilot-android.ps1 -BuildNumber N -Version X.Y.Z -Upload` with an incremented version. It expects Flutter dependencies installed, the Android SDK and the Firebase CLI authenticated to the existing pilot. The script verifies HTTPS capabilities, app ID, architecture, embedded URL, version and signature before uploading to the four registered Firebase apps. Use `-Applications customer` to target one app and `-Device SERIAL` for an authorized device. The pilot is debug-signed, ARM64 only. Keep several GB free and use one build at a time. No tester notifications are sent.
 
 Free Render compute can sleep after idle periods. New API requests and event streams may take about a minute to reconnect. Monitor Neon, Render and optional Upstash usage from their respective consoles. Shipping the Docker image to AWS is possible with ECS or another container runtime, RDS and optional Redis, subject to a separate budget approval.
 
@@ -23,8 +24,8 @@ iOS Simulator and signed iOS builds require macOS, Xcode and the appropriate sig
 
 | Capability | Implemented mode | Launch dependency |
 | --- | --- | --- |
-| Payments | Disabled by default. Local sandbox settlement. Razorpay test Payment Links and signed payment webhook when test keys are supplied. | Merchant approval, live fees decision, refund and reconciliation design, production webhook tests. |
-| Maps | OpenStreetMap map picker in the Customer app, an on-demand web coverage editor and booking links. Mobile and web tile sources are configurable. Public Google Maps links can be selected. | A tile service approved for expected scale and legal review of location retention. Google geocoding and routing remain optional future SDK adapters. |
+| Payments | Disabled by default. Local sandbox settlement. UPI-only Razorpay test Payment Links and a verified signed capture webhook when test keys are supplied. | Merchant approval, live fees decision, refund and reconciliation design, production webhook tests. |
+| Maps | OpenStreetMap picker, an on-demand coverage editor, private visit maps and opt-in Valhalla road routes. Mobile and web tile sources are configurable. Public Google Maps links can be selected. | A tile service approved for expected scale and legal review of location retention. Google geocoding and routing remain optional future SDK adapters. |
 | Proximity | Server-side city radius and straight-line dispatch radius, plus a 30-minute eligibility window after explicit foreground location sharing. | Device permission and field tests across pilot cities. Continuous navigation, estimated driving times, background tracking and automatic dispatch remain separate. |
 | Notifications | Durable in-app inbox and authorized booking event stream. | FCM, SMS, email delivery and retry infrastructure require provider setup and implementation. |
 | Verification storage | Scoped PDFs in PostgreSQL with download audit. Use synthetic verification evidence during the pilot. | Managed object storage, evidence retention and deletion, malware scanning, credential verification and a review policy. |
@@ -33,4 +34,4 @@ iOS Simulator and signed iOS builds require macOS, Xcode and the appropriate sig
 
 Use a PostgreSQL connection pool endpoint appropriate for your provider. Keep application, database and provider credentials in secret stores. Browser sessions stay in memory. Mobile sessions stay in memory for the process lifetime. Sessions have an eight-hour expiration and can be revoked at logout.
 
-Production launch also needs password recovery and staff MFA, documented account and data deletion procedures, a privacy notice, provider screening criteria, production authentication and abuse testing, and legal and tax review. Only the selected pilot services should be offered before those checks.
+Production launch also needs password reset and enforced staff MFA, documented account and data deletion procedures, a privacy notice, provider screening criteria, production authentication and abuse testing, and legal and tax review. Only the selected pilot services should be offered before those checks.

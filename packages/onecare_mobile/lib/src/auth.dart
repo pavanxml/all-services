@@ -502,6 +502,14 @@ class _SignInState extends State<SignIn> {
                                   style: TextStyle(fontSize: 12, color: muted),
                                 ),
                               ),
+                            if (!signingUp && !challenge)
+                              TextButton.icon(
+                                key: const Key('preview-route'),
+                                onPressed: () =>
+                                    showRoadPreview(context, widget.workspace),
+                                icon: const Icon(Icons.route_rounded, size: 19),
+                                label: const Text('Preview visit route'),
+                              ),
                           ],
                         ),
                       ),

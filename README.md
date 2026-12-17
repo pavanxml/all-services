@@ -12,14 +12,20 @@ ONECARE is an India-focused essential services pilot with four independent Flutt
 
 See the [architecture and checklist](docs/architecture.md), [API reference](docs/api.md), and [deployment and device setup](docs/deployment.md).
 
+## Android pilot
+
+The four mobile projects default to [the Singapore pilot API](https://onecare-pavanxml-api.onrender.com/v1/health). Use test data. Choose **Preview visit route** on the sign-in screen or under Account for a simulated Hyderabad drive. Switch between Customer and Employee, pause or scrub the route. No GPS or booking is needed for this preview.
+
+For an actual visit the customer selects **Choose on map** before confirming. The worker shares a dispatch location before assignment. After acceptance the worker can start **Share live location** on the booking. The customer's map updates while that screen is open. Choose **Track on road map** or **View shortest route** and review the routing disclosure. Location sharing ends on leaving the visit or backgrounding the app. The displayed duration is an estimate without live traffic. See [pilot checks](docs/mobile-ui-checks.md).
+
 ## Run locally
 
 Use Node 24, Flutter 3.44.4 and a PostgreSQL instance. The API applies schema migrations on startup. Redis is optional.
 
-1. Copy `.env.example` to `.env`; set `DATABASE_URL` and choose a unique password of at least 12 characters for `DEMO_PASSWORD` if using the demo.
+1. Copy `.env.example` to `.env`. Set `DATABASE_URL` and choose a unique password of at least 12 characters for `DEMO_PASSWORD` if using the demo. To exercise authenticator setup, supply a private `MFA_KEY` generated from 32 random bytes encoded as hex.
 2. Run `npm ci` and `npm run seed -w @onecare/api -- --demo --sample-bookings`. The demo seed requires a loopback PostgreSQL URL. It creates `customer@onecare.test`, `partner@onecare.test`, `employee@onecare.test` and `admin@onecare.test` with your local demo password.
 3. Run `npm run dev:api` and `npm run dev:web` in separate terminals. Readiness is at `http://127.0.0.1:4100/v1/health`. The dashboard opens at `http://localhost:3000`.
-4. Run the Flutter app of your choice under `apps/customer`, `apps/partner`, `apps/employee` or `apps/admin-mobile`. Supply a device-reachable URL with `--dart-define=ONECARE_API_URL=…`.
+4. Run the Flutter app of your choice under `apps/customer`, `apps/partner`, `apps/employee` or `apps/admin-mobile`. For a loopback development run, use `adb reverse tcp:4100 tcp:4100` and `flutter run --dart-define=ONECARE_API_URL=http://127.0.0.1:4100`.
 
 The catalog starts with 19 configurable pilot offerings across 15 categories and three Indian cities. These prices, tax rates and opening coverage areas are pilot data.
 
