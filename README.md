@@ -14,7 +14,7 @@ See the [architecture and checklist](docs/architecture.md), [API reference](docs
 
 ## Android pilot
 
-**Discover** has three tabs. **Services** offers appointments for individuals and businesses. **Shop** offers sized products and accessories. **Food** offers a menu with a vegetarian filter. Tap an item, choose its option and add to the basket. A separate basket for each city and tab survives navigation until checkout, sign-out or app restart. Add an optional map pin for tracking. Use **Bookings** for orders, receipts, support and cancellations.
+**Discover** has three tabs. **Services** offers appointments for individuals and businesses. **Shop** offers sized products and accessories. **Food** offers a menu with a vegetarian filter. Tap an item, choose its option and add to the basket. A separate basket for each city and tab survives navigation until checkout, sign-out or app restart. Set a delivery pin for Shop and Food orders. In **Bookings** and staff queues, use **All**, **Services**, **Shop** and **Food** to filter by channel. For a delivery, the first route leads to a labelled pilot outlet. The assigned courier taps **Confirm pickup** to switch both maps to the delivery address and **Mark delivered** to end tracking. Route updates require a foreground location share. GPS sharing is optional. Service appointments still support an address without a pin.
 
 The two demonstration outlets have no external merchants, kitchen, logistics or real payment connection. A pilot order creates a real record in the selected database and reserves test stock. Use fictional addresses. All catalogue photos are illustrative. See [the pilot test record](docs/pilot-checks.md).
 

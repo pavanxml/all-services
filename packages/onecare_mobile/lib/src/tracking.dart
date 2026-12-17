@@ -22,6 +22,19 @@ class _VisitMapState extends State<_VisitMap>
   @override
   bool get wantKeepAlive => true;
   final controller = MapController();
+  MaterialPageRoute<void>? expanded;
+
+  void closeExpandedMap() {
+    final page = expanded;
+    expanded = null;
+    if (page == null) return;
+    // A booking event can dispose this map during Flutter's tree finalization.
+    // Dismiss just its expanded page, after the navigator is unlocked.
+    scheduleMicrotask(() {
+      if (page.isActive) page.navigator?.removeRoute(page);
+    });
+  }
+
   Timer? ticker, expiry;
   final live = ValueNotifier<LatLng?>(null);
   LatLng? get person => live.value;
@@ -44,7 +57,24 @@ class _VisitMapState extends State<_VisitMap>
     (p['latitude'] as num).toDouble(),
     (p['longitude'] as num).toDouble(),
   );
-  LatLng get destination => pin(widget.item);
+  bool get delivery => widget.item['order_lines'] != null;
+  bool get collecting =>
+      widget.item['pickup_latitude'] != null &&
+      ['assigned', 'accepted'].contains(widget.item['status']);
+  LatLng get destination => collecting
+      ? LatLng(
+          (widget.item['pickup_latitude'] as num).toDouble(),
+          (widget.item['pickup_longitude'] as num).toDouble(),
+        )
+      : pin(widget.item);
+  String get target => collecting
+      ? widget.item['pickup_name'] as String
+      : delivery
+      ? 'Delivery address'
+      : 'Service address';
+  IconData get targetIcon =>
+      collecting ? Icons.storefront_rounded : Icons.home_rounded;
+  late final pickup = ValueNotifier<LatLng?>(collecting ? destination : null);
 
   @override
   void initState() {
@@ -77,9 +107,28 @@ class _VisitMapState extends State<_VisitMap>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item['status'] != widget.item['status']) {
       if (!active) {
+        closeExpandedMap();
         stop();
       }
-      schedule();
+      final changedLeg =
+          oldWidget.item['status'] == 'accepted' &&
+          oldWidget.item['pickup_name'] != null &&
+          widget.item['status'] == 'in_progress';
+      if (changedLeg) {
+        // Keep consent, but never project a delivery position on the pickup road.
+        ticker?.cancel();
+        turn++;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(clearRoute);
+          pickup.value = null;
+          fit();
+          schedule();
+          if (widget.worker && sharing && foreground) unawaited(refresh());
+        });
+      } else {
+        schedule();
+      }
     }
   }
 
@@ -135,7 +184,9 @@ class _VisitMapState extends State<_VisitMap>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ticker?.cancel();
+    closeExpandedMap();
     stop();
+    pickup.dispose();
     live.dispose();
     geometry.dispose();
     controller.dispose();
@@ -224,9 +275,12 @@ class _VisitMapState extends State<_VisitMap>
       }
     } catch (e) {
       if (!mounted || generation != turn) return;
+      if (e is ApiError && e.status == 404) closeExpandedMap();
       setState(() {
         stop();
-        notice = e is ApiError
+        notice = e is ApiError && e.status == 404
+            ? 'Tracking has ended.'
+            : e is ApiError
             ? e.message
             : 'Location unavailable. Check GPS and permissions.';
       });
@@ -279,20 +333,22 @@ class _VisitMapState extends State<_VisitMap>
   }
 
   Future<void> openRoad() async {
-    if (person == null || road == null) return;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _RoadScreen(
-          worker: widget.worker,
-          route: road,
-          changes: geometry,
-          destination: destination,
-          live: live,
-          name: widget.item['assigned_name'] as String?,
-        ),
+    if (person == null || road == null || expanded != null) return;
+    final page = MaterialPageRoute<void>(
+      builder: (_) => _RoadScreen(
+        worker: widget.worker,
+        route: road,
+        changes: geometry,
+        destination: pin(widget.item),
+        pickup: delivery ? pickup : null,
+        outlet: widget.item['pickup_name'] as String?,
+        live: live,
+        name: widget.item['assigned_name'] as String?,
       ),
     );
+    expanded = page;
+    await Navigator.push<void>(context, page);
+    if (expanded == page) expanded = null;
     if (mounted) fit();
   }
 
@@ -378,9 +434,22 @@ class _VisitMapState extends State<_VisitMap>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    strong(widget.worker ? 'Your route' : workerName, size: 16),
+                    strong(
+                      delivery
+                          ? (collecting ? '1 · Pickup' : '2 · Delivery')
+                          : widget.worker
+                          ? 'Your route'
+                          : workerName,
+                      size: 16,
+                    ),
                     Text(
-                      widget.worker
+                      delivery
+                          ? (widget.worker
+                                ? (collecting
+                                      ? target
+                                      : widget.item['address'] as String)
+                                : "$workerName · ${widget.item['reference']}")
+                          : widget.worker
                           ? widget.item['address'] as String
                           : '${widget.item['service_name']} · ${widget.item['reference']}',
                       maxLines: 2,
@@ -474,9 +543,9 @@ class _VisitMapState extends State<_VisitMap>
                         markers: [
                           marker(
                             point,
-                            Icons.home_rounded,
-                            teal,
-                            'Service address',
+                            targetIcon,
+                            collecting ? const Color(0xffb35114) : teal,
+                            target,
                           ),
                           if (progress != null && distance! >= .04)
                             _riderPin(
@@ -533,9 +602,9 @@ class _VisitMapState extends State<_VisitMap>
         const SizedBox(height: 10),
         Row(
           children: [
-            const Icon(Icons.home_rounded, color: teal, size: 18),
+            Icon(targetIcon, color: teal, size: 18),
             const SizedBox(width: 6),
-            Expanded(child: strong('Service address', size: 14)),
+            Expanded(child: strong(target, size: 14)),
             IconButton(
               tooltip: 'Recenter visit map',
               onPressed: fit,
@@ -571,7 +640,9 @@ class _VisitMapState extends State<_VisitMap>
                     : person != null
                     ? 'Updated at $updated IST · Straight-line distance'
                     : widget.owner
-                    ? 'Your professional will appear here when they share their location.'
+                    ? (delivery
+                          ? 'Waiting for the courier to share their location.'
+                          : 'Your professional will appear here when they share their location.')
                     : sharing
                     ? 'Finding your location…'
                     : 'Share with this customer while this visit is open. Valhalla (FOSSGIS) receives both map points and logs requests. Sharing stops when you leave or switch apps.'),
@@ -608,7 +679,7 @@ class _VisitMapState extends State<_VisitMap>
             label: const Text('Open directions'),
           ),
           const Text(
-            'Opens OpenStreetMap with the visit pin and your location if allowed.',
+            'Opens OpenStreetMap with the selected stop and your location if allowed.',
             style: TextStyle(color: muted, fontSize: 11, height: 1.4),
           ),
         ],

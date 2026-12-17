@@ -51,7 +51,7 @@ docs/                      Architecture, deployment, API and release checklist
 | organizations, organization_members | Business identity, billing details and isolated membership. |
 | categories, services, city_services | Extensible service catalog; city-specific prices, tax configuration and availability. |
 | partner_profiles, partner_evidence | Provider approval and review history; private evidence references. |
-| bookings | Customer and optional organization, originating city/service, assignee, appointment, address, optional coordinate pin, quote snapshot, version and lifecycle state. |
+| bookings | Customer and optional organization, originating city/service, assignee, appointment, address, coordinate pin (required for deliveries), pickup snapshot and collection time for orders, quote snapshot, version and lifecycle state. |
 | market_items, market_stock | One demonstration outlet per channel and city. Item identity, illustration index, department, vegetarian flag, stock and pricing by variant. |
 | order_lines | Immutable item, variant, quantity and price snapshots for shopping and food bookings. Delivery service IDs are inactive in the appointment catalogue. |
 | authenticators, authenticator_setups | AES-GCM protected secrets bound to a user, expiring setup bound to a session, replay counters and hashed recovery codes. |

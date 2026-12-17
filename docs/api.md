@@ -21,7 +21,7 @@ Base path `/v1`. Authenticated routes require `Authorization: Bearer <token>`. L
 
 Booking creation requires `cityId`, `serviceId`, `pin`, `address`, `scheduledAt` as an ISO timestamp with an offset, and an `idempotencyKey` UUID. Optional keys are `notes`, `organizationId` and `location` with `latitude` and `longitude`. The server prices the booking and snapshots the quote in integer paise.
 
-Booking state moves through `requested → assigned → accepted → in_progress → completed`. Admins dispatch the booking by specifying a valid `assigneeId`. The customer who booked and scoped admins can cancel from permitted states. The assigned worker records execution. All changes require the latest `version`. Pinned addresses must meet the active city radius and served PIN. Pinned dispatch checks the assignee's 30-minute location and the current dispatch radius. Address-only dispatch uses city scope.
+Booking state moves through `requested → assigned → accepted → in_progress → completed`. Admins dispatch the booking by specifying a valid `assigneeId`. The customer who booked and scoped admins can cancel from permitted states. The assigned worker records execution. All changes require the latest `version`. Pinned addresses must meet the active city radius and served PIN. Pinned dispatch checks the assignee's 30-minute location and the current dispatch radius. Address-only dispatch is available for service appointments. Deliveries require verified coverage for both stops.
 
 The booking stream sends SSE records with a numeric event ID. Provide `Last-Event-ID` or `?after=<id>` to resume. Streams close periodically for reauthentication. Polling and read endpoints remain available after a disconnected stream.
 
@@ -35,6 +35,7 @@ Razorpay test webhook requires the original signed JSON body, `X-Razorpay-Signat
 {
   "cityId": "hyderabad",
   "channel": "shop",
+  "location": {"latitude": 17.4476, "longitude": 78.3762},
   "address": "Example Lane, Hyderabad",
   "pin": "500032",
   "lines": [{"product": "kurta", "variant": "M", "quantity": 1}],
@@ -43,7 +44,11 @@ Razorpay test webhook requires the original signed JSON body, `X-Razorpay-Signat
 }
 ```
 
-An optional `location` uses the same coordinates as a visit. The API validates the city, PIN, radius, variants and stock. It prices up to 20 distinct product/variant pairs, each with 1–10 units. The expected total must match the server total. A conflict rolls back every stock change. The response is a booking with `order_lines`. Read it through `GET /bookings/:id`. The booking permissions, dispatch, tracking, notification and cancellation rules apply. Cancelling restores stock once. A successful order creates an unpaid pilot delivery. There is no merchant payout or external fulfilment.
+Order `location` is required. The server looks up `pickup_name`, `pickup_latitude` and `pickup_longitude` for the pilot outlet and copies them to the booking. Clients cannot supply or override the pickup pin. The API validates the city, PIN, radius, variants and stock. It prices up to 20 distinct product/variant pairs, each with 1–10 units. The expected total must match the server total. A conflict rolls back every stock change. The response is a booking with `order_lines`. Read it through `GET /bookings/:id`. The booking permissions, dispatch, tracking, notification and cancellation rules apply. Cancelling restores stock once. A successful order creates an unpaid pilot delivery. There is no merchant payout or external fulfilment.
+
+The delivery pin, worker dispatch location and outlet must be inside the city service area and within 25 km of its centre. Pickup to delivery is capped at 25 km. Worker to pickup and worker to delivery must each be within the smaller of 25 km and the configured dispatch range. These distances are straight-line eligibility checks. Road distance and estimated time are for navigation. Both the assignee list and assignment check these rules. If a worker submits a location outside the service area, the API removes their previous dispatch location.
+
+Use `GET /bookings?channel=services`, `channel=shop` or `channel=food` to filter before pagination. Omit the channel for all bookings. A worker sees only their assignments. After acceptance the active route targets the outlet. To confirm collection the assigned worker sends `{"version":3,"status":"in_progress","pickupConfirmed":true}` to `PATCH /bookings/:id/status` using the current version. The server records `picked_up_at` and the route switches to the delivery pin. This records a courier declaration. It does not independently verify the pickup through GPS or a merchant. Do not send the confirmation field for service appointments. Completion and cancellation close tracking immediately on the server. The app also expires a missing location after 60 seconds.
 
 ## Two-step sign-in
 

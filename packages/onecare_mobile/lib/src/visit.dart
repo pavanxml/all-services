@@ -125,12 +125,12 @@ class _VisitTrack extends StatelessWidget {
       (
         'accepted',
         Icons.check_circle_outline_rounded,
-        delivery ? 'Order accepted' : 'Visit confirmed',
+        delivery ? 'Courier heading to pickup' : 'Visit confirmed',
       ),
       (
         'in_progress',
         delivery ? Icons.local_shipping_outlined : Icons.handyman_outlined,
-        delivery ? 'Out for delivery' : 'Service in progress',
+        delivery ? 'Picked up · Out for delivery' : 'Service in progress',
       ),
       (
         'completed',

@@ -311,6 +311,30 @@ test('delivery requires a pin, applies the 25 km cap before dispatch and records
   await api(path+'/tracking',404,{role:'customer'});
 });
 
+test('two buyers competing for the last item can only reserve it once', async () => {
+  const stockKey = "city_id='hyderabad' AND product_id='kurta' AND variant='L'";
+  await pool.query('UPDATE market_stock SET available=1 WHERE '+stockKey);
+  const stock = async () => (await pool.query('SELECT available FROM market_stock WHERE '+stockKey)).rows[0].available;
+  const attempts = await Promise.all(['customer','other'].map(async role => {
+    const draft = {cityId:'hyderabad',channel:'shop',address:'Pilot lane, Hyderabad',pin:'500032',
+      location:{latitude:17.4476,longitude:78.3762},lines:[{product:'kurta',variant:'L',quantity:1}],
+      expectedTotal:89900,idempotencyKey:randomUUID()};
+    const response = await fetch(origin+'/v1/orders',{method:'POST',body:JSON.stringify(draft),
+      headers:{Authorization:'Bearer '+tokens[role],'Content-Type':'application/json'}});
+    return {role,code:response.status,order:await response.json()};
+  }));
+  assert.deepEqual(attempts.map(a=>a.code).sort(),[201,409]);
+  assert.equal(await stock(),0);
+  const winner = attempts.find(a=>a.code===201)!;
+  const loser = attempts.find(a=>a.code===409)!;
+  const path = '/bookings/'+winner.order.id;
+  await api(path,404,{role:loser.role});
+  const cancel = {role:winner.role, method:'PATCH',body:{status:'cancelled',version:1}};
+  await api(path+'/status',200,cancel);
+  await api(path+'/status',409,cancel);
+  assert.equal(await stock(),1);
+});
+
 test('checkout requires UPI and only a matching signed capture can settle once', async (t) => {
   const customer = await api('/me', 200, { role: 'customer' });
   const other = await api('/me', 200, { role: 'other' });

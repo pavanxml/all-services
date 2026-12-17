@@ -165,12 +165,17 @@ class _RoadScreen extends StatefulWidget {
     this.route,
     this.changes,
     this.destination,
+    this.pickup,
+    this.outlet,
     this.live,
     this.name,
   });
   final RoadPath? route;
   final ValueNotifier<RoadPath?>? changes;
   final LatLng? destination;
+  final ValueNotifier<LatLng?>? pickup;
+  final String? outlet;
+  LatLng? get target => pickup?.value ?? destination;
   final ValueNotifier<LatLng?>? live;
   final String? name;
   final bool worker;
@@ -191,6 +196,7 @@ class _RoadScreenState extends State<_RoadScreen> {
   @override
   void initState() {
     super.initState();
+    widget.pickup?.addListener(liveUpdate);
     widget.live?.addListener(liveUpdate);
     widget.changes?.addListener(routeUpdate);
     if (demo) unawaited(loadPreview());
@@ -221,7 +227,10 @@ class _RoadScreenState extends State<_RoadScreen> {
   }
 
   void liveUpdate() {
-    if (mounted) setState(() {});
+    // The source may be closing while the booking page rebuilds.
+    scheduleMicrotask(() {
+      if (mounted) setState(() {});
+    });
   }
 
   void routeUpdate() {
@@ -230,7 +239,7 @@ class _RoadScreenState extends State<_RoadScreen> {
       setState(() => route = fresh);
       if (loaded) {
         map.fitCamera(
-          fit([...fresh.points, ?widget.destination, ?widget.live?.value]),
+          fit([...fresh.points, ?widget.target, ?widget.live?.value]),
         );
       }
     }
@@ -238,6 +247,7 @@ class _RoadScreenState extends State<_RoadScreen> {
 
   @override
   void dispose() {
+    widget.pickup?.removeListener(liveUpdate);
     widget.live?.removeListener(liveUpdate);
     widget.changes?.removeListener(routeUpdate);
     tick?.cancel();
@@ -288,11 +298,18 @@ class _RoadScreenState extends State<_RoadScreen> {
         ),
       );
     }
-    final home = widget.destination ?? road.points.last;
+    final home = widget.target ?? road.points.last;
+    final delivery = widget.pickup != null;
+    final collecting = widget.pickup?.value != null;
+    final target = collecting
+        ? widget.outlet ?? 'Pickup'
+        : delivery
+        ? 'Delivery address'
+        : 'Service address';
     final actual = widget.live?.value;
     final progress = demo
         ? fraction
-        : actual == null
+        : actual == null || widget.changes?.value == null
         ? null
         : road.progress(actual);
     final (projected, remaining) = road.remaining(progress ?? 0);
@@ -312,11 +329,19 @@ class _RoadScreenState extends State<_RoadScreen> {
         ? null
         : math.max(1, ((1 - progress) * road.seconds / 60).ceil());
     final caption = arrived
-        ? 'At the service address'
+        ? (collecting
+              ? 'At the pickup point'
+              : delivery
+              ? 'At the delivery address'
+              : 'At the service address')
         : rider == null
         ? 'Location sharing stopped'
         : progress == null
         ? 'Outside the route'
+        : collecting
+        ? 'Heading to pickup'
+        : delivery && !worker
+        ? 'Your order is on the way'
         : worker
         ? 'Heading to the customer'
         : 'Your professional is on the way';
@@ -327,7 +352,11 @@ class _RoadScreenState extends State<_RoadScreen> {
         backgroundColor: Colors.white,
         centerTitle: false,
         title: Text(
-          demo ? 'Visit preview' : 'Live visit',
+          demo
+              ? 'Visit preview'
+              : delivery
+              ? (collecting ? 'Pickup' : 'Delivery')
+              : 'Live visit',
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
         ),
         actions: [
@@ -422,9 +451,11 @@ class _RoadScreenState extends State<_RoadScreen> {
                         markers: [
                           pin(
                             home,
-                            Icons.home_rounded,
-                            teal,
-                            'Service address',
+                            collecting
+                                ? Icons.storefront_rounded
+                                : Icons.home_rounded,
+                            collecting ? const Color(0xffb35114) : teal,
+                            target,
                           ),
                           if (rider != null && !arrived && progress != null)
                             _riderPin(
@@ -474,6 +505,10 @@ class _RoadScreenState extends State<_RoadScreen> {
                                     ? 'Street tiles unavailable'
                                     : demo
                                     ? 'Kothaguda to Gachibowli'
+                                    : delivery
+                                    ? (collecting
+                                          ? '1 · $target'
+                                          : '2 · Route to delivery address')
                                     : worker
                                     ? 'Your route to the visit'
                                     : 'Route to your service address',
@@ -583,6 +618,8 @@ class _RoadScreenState extends State<_RoadScreen> {
                                     ? 'Return to the booking for updates.'
                                     : progress == null
                                     ? 'Waiting for an updated route.'
+                                    : delivery && worker
+                                    ? target
                                     : worker
                                     ? 'Service address · ${demo ? 'Gachibowli' : 'customer pin'}'
                                     : widget.name ??

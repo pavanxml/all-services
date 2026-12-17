@@ -143,6 +143,8 @@ class OnecareApi {
               'status': status,
               'version': item['version'],
               'assigneeId': ?assigneeId,
+              if (status == 'in_progress' && item['pickup_name'] != null)
+                'pickupConfirmed': true,
             },
           )
           as Data;

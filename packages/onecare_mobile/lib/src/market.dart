@@ -590,6 +590,13 @@ class _CheckoutState extends State<_Checkout> {
       );
       return;
     }
+    if (location == null) {
+      setState(
+        () => error =
+            'Pin your delivery address to check the 25 km service area.',
+      );
+      return;
+    }
     final draft = <String, dynamic>{
       'channel': widget.channel,
       'cityId': widget.city['id'],
@@ -816,6 +823,9 @@ class _CheckoutState extends State<_Checkout> {
                       TextField(
                         key: const Key('order-address'),
                         controller: address,
+                        onChanged: (_) {
+                          if (error != null) setState(() => error = null);
+                        },
                         maxLength: 240,
                         decoration: const InputDecoration(
                           labelText: 'Flat, street and locality',
@@ -826,27 +836,41 @@ class _CheckoutState extends State<_Checkout> {
                           icon: const Icon(Icons.map_outlined),
                           label: Text(
                             location == null
-                                ? 'Add tracking pin'
-                                : 'Change tracking pin',
+                                ? 'Set delivery pin'
+                                : 'Change delivery pin',
                           ),
                           onPressed: () async {
+                            FocusScope.of(context).unfocus();
                             final point = await Navigator.push<Data>(
                               context,
                               MaterialPageRoute(
                                 builder: (_) => LocationPicker(
-                                  city: widget.city,
+                                  city: {
+                                    ...widget.city,
+                                    'radius_km': math.min(
+                                      25,
+                                      (widget.city['radius_km'] as num),
+                                    ),
+                                  },
                                   location: location,
                                 ),
                               ),
                             );
-                            if (mounted && point != null) {
-                              setState(() => location = point);
+                            if (!mounted) return;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) FocusScope.of(context).unfocus();
+                            });
+                            if (point != null) {
+                              setState(() {
+                                location = point;
+                                error = null;
+                              });
                             }
                           },
                         ),
                       if (location != null) ...[
                         const Text(
-                          'The route appears when the courier shares location. Valhalla (FOSSGIS) receives both map points and logs requests.',
+                          'Track your courier to pickup, then to your door when they share location. Valhalla (FOSSGIS) receives both map points and logs requests.',
                         ),
                         TextButton(
                           onPressed: () => setState(() => location = null),

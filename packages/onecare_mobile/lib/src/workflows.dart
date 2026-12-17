@@ -109,6 +109,75 @@ class _BookingListState extends State<BookingList> {
   int page = 1;
   int filterRevision = 0;
   String status = '';
+  String channel = '';
+  Widget channelTabs() => Container(
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: line),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Row(
+      children: [
+        for (final option in const [
+          ('', 'All', Icons.grid_view_rounded, night),
+          ('services', 'Services', Icons.home_repair_service_outlined, teal),
+          ('shop', 'Shop', Icons.shopping_bag_outlined, Color(0xff873c68)),
+          ('food', 'Food', Icons.restaurant_rounded, Color(0xffaf4016)),
+        ])
+          Expanded(
+            child: Semantics(
+              selected: channel == option.$1,
+              button: true,
+              child: InkWell(
+                key: Key('orders-${option.$1}'),
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  if (channel != option.$1) {
+                    setState(() {
+                      channel = option.$1;
+                      page = 1;
+                      status = '';
+                      filterRevision++;
+                    });
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 170),
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  decoration: BoxDecoration(
+                    color: channel == option.$1
+                        ? option.$4
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        option.$3,
+                        size: 19,
+                        color: channel == option.$1 ? Colors.white : option.$4,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        option.$2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: channel == option.$1 ? Colors.white : night,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
   bool get worker =>
       widget.workspace == Workspace.employee ||
       widget.workspace == Workspace.partner;
@@ -174,7 +243,7 @@ class _BookingListState extends State<BookingList> {
   Widget build(BuildContext context) => RemotePage<Data>(
     key: ValueKey((page, filterRevision)),
     load: () => widget.api.get(
-      '/bookings?page=$page${status.isEmpty ? "" : "&status=$status"}',
+      '/bookings?page=$page${channel.isEmpty ? "" : "&channel=$channel"}${status.isEmpty ? "" : "&status=$status"}',
     ),
     revision: widget.revision,
     builder: (snapshot, retry) => Frame(
@@ -185,7 +254,8 @@ class _BookingListState extends State<BookingList> {
         Workspace.admin => 'Booking dispatch',
       },
       subtitle: switch (widget.workspace) {
-        Workspace.customer => 'Appointments, payments and service updates.',
+        Workspace.customer =>
+          'Track appointments, purchases and food deliveries.',
         Workspace.partner =>
           "Welcome, ${widget.actor['name']}. Review your service requests.",
         Workspace.employee =>
@@ -241,6 +311,8 @@ class _BookingListState extends State<BookingList> {
       children: remoteList(snapshot, retry, (data) {
         final items = (data['items'] as List).cast<Data>();
         return [
+          channelTabs(),
+          const SizedBox(height: 12),
           if (worker && status.isEmpty && page == 1) ...[
             _WorkSummary(
               workspace: widget.workspace,
@@ -522,7 +594,13 @@ class BookingDetail extends StatefulWidget {
   State<BookingDetail> createState() => _BookingDetailState();
 }
 
-class _BookingDetailState extends State<BookingDetail> {
+class _BookingDetailState extends State<BookingDetail>
+    with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
   String get root => '/bookings/${widget.bookingId}';
   bool working = false;
   bool shareOnAcceptance = false;
@@ -538,6 +616,7 @@ class _BookingDetailState extends State<BookingDetail> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.changes.addListener(_refresh);
   }
 
@@ -547,6 +626,7 @@ class _BookingDetailState extends State<BookingDetail> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.changes.removeListener(_refresh);
     scroll.dispose();
     super.dispose();
@@ -641,7 +721,11 @@ class _BookingDetailState extends State<BookingDetail> {
                       'assigned': ('accepted', 'Accept job'),
                       'accepted': (
                         'in_progress',
-                        lines == null ? 'Start service' : 'Out for delivery',
+                        lines == null
+                            ? 'Start service'
+                            : item['pickup_name'] == null
+                            ? 'Out for delivery'
+                            : 'Confirm pickup',
                       ),
                       'in_progress': (
                         'completed',
@@ -682,6 +766,31 @@ class _BookingDetailState extends State<BookingDetail> {
                                 'Pilot order · No physical delivery',
                                 style: TextStyle(color: muted, fontSize: 12),
                               ),
+                              if (item['pickup_name'] != null) ...[
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      item['picked_up_at'] == null
+                                          ? Icons.storefront_rounded
+                                          : Icons.check_circle_rounded,
+                                      color: teal,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        "${item['picked_up_at'] == null ? 'Pickup' : 'Collected'} · ${item['pickup_name']}",
+                                        style: const TextStyle(
+                                          color: teal,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                               for (final entry in lines)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 12),
@@ -766,6 +875,11 @@ class _BookingDetailState extends State<BookingDetail> {
                               ? null
                               : () => run(() async {
                                   await widget.api.transition(item, next.$1);
+                                  if (mounted &&
+                                      scroll.hasClients &&
+                                      lines != null) {
+                                    scroll.jumpTo(0);
+                                  }
                                 }),
                           child: Text(next.$2),
                         ),

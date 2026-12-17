@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onecare_mobile/onecare_mobile.dart';
 
@@ -91,6 +92,9 @@ class Fixture extends OnecareApi {
           'name': 'Hyderabad',
           'id': 'hyderabad',
           'pins': ['500032'],
+          'center_lat': 17.4476,
+          'center_lng': 78.3762,
+          'radius_km': 25,
         },
       ],
       '/catalog/hyderabad' => [service],
@@ -158,6 +162,14 @@ Future<void> login(WidgetTester t) async {
   await tap(t, byKey('submit-auth'));
 }
 
+Future<void> addPin(WidgetTester t) async {
+  await tap(t, find.text('Set delivery pin'));
+  await t.tap(find.byType(FlutterMap));
+  await t.pump(const Duration(milliseconds: 500));
+  await t.pumpAndSettle();
+  await tap(t, find.text('Use this pin'));
+}
+
 void main() {
   testWidgets(
     'Shop and Food switch independently, retain variants and sign in for checkout',
@@ -181,17 +193,27 @@ void main() {
       expect(api.ordered, isNull);
       await t.enterText(byKey('order-address'), 'Test Street, Hyderabad');
       await tap(t, byKey('place-order'));
+      expect(api.ordered, isNull);
+      expect(find.textContaining('Pin your delivery address'), findsOneWidget);
+      await addPin(t);
+      await tap(t, byKey('place-order'));
+      expect(api.ordered?['location'], isNotNull);
       expect(api.ordered?['channel'], 'shop');
       expect(api.ordered?['expectedTotal'], 89900);
       expect(api.ordered?['lines'], [
         {'product': 'kurta', 'variant': 'M', 'quantity': 1},
       ]);
       expect(find.text('Your bookings'), findsOneWidget);
+      await tap(t, byKey('orders-shop'));
+      expect(api.lastList, contains('channel=shop'));
+      await tap(t, byKey('orders-services'));
+      expect(api.lastList, contains('channel=services'));
       await tap(t, find.text('Discover'));
       await tap(t, byKey('tab-food'));
       await tap(t, byKey('view-basket'));
       expect(find.text('Food basket'), findsOneWidget);
       await tap(t, find.byTooltip('Add one'));
+      await addPin(t);
       await t.enterText(byKey('order-address'), 'Test Street, Hyderabad');
       await tap(t, byKey('place-order'));
       expect(api.ordered?['channel'], 'food');
