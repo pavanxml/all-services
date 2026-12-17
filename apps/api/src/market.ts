@@ -9,7 +9,7 @@ import { Actor, city, id, sha256, validate } from './security';
 const channel = z.enum(['shop','food']);
 const purchase = z.strictObject({
   cityId: city, channel, pin: z.string().regex(/^[1-9]\d{5}$/),
-  address: z.string().trim().min(8).max(240), location: coordinates.optional(),
+  address: z.string().trim().min(8).max(240), location: coordinates,
   idempotencyKey: id, expectedTotal: z.number().int().positive(),
   lines: z.array(z.strictObject({
     product: city, variant: z.string().min(1).max(48), quantity: z.number().int().min(1).max(10),
@@ -47,11 +47,14 @@ export async function order(pool: Pool, actor: Actor, body: unknown) {
     }
     const service = input.channel + '-delivery';
     const { rows:[area] } = await db.query(
-      `SELECT o.gst_bps FROM cities c JOIN city_pins p ON p.city_id=c.id
+      `SELECT o.gst_bps,o.pickup_name,o.pickup_latitude,o.pickup_longitude FROM cities c JOIN city_pins p ON p.city_id=c.id
        JOIN city_services o ON o.city_id=c.id AND o.service_id=$3
        WHERE c.active AND c.id=$1 AND p.pin=$2
-       AND ($4::float IS NULL OR distance_km(c.center_lat,c.center_lng,$4,$5)<=c.radius_km)`,
-      [input.cityId,input.pin,service,input.location?.latitude,input.location?.longitude]);
+       AND o.pickup_name IS NOT NULL
+       AND distance_km(c.center_lat,c.center_lng,$4,$5)<=least(25,c.radius_km)
+       AND distance_km(c.center_lat,c.center_lng,o.pickup_latitude,o.pickup_longitude)<=least(25,c.radius_km)
+       AND distance_km(o.pickup_latitude,o.pickup_longitude,$4,$5)<=25`,
+      [input.cityId,input.pin,service,input.location.latitude,input.location.longitude]);
     if (!area) throw new BadRequestException('Delivery unavailable at this address');
     // Acquire stock in stable order and roll back every reservation on any failed line.
     let total = 0;
@@ -71,10 +74,12 @@ export async function order(pool: Pool, actor: Actor, body: unknown) {
     const net = Math.round(total * 10000 / (10000 + area.gst_bps));
     const { rows:[booking] } = await db.query(
       `INSERT INTO bookings(customer_id,city_id,service_id,scheduled_at,address,pin,
-        net_paise,tax_paise,gst_bps,idempotency_key,request_hash,latitude,longitude)
-       VALUES ($1,$2,$3,now(),$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        net_paise,tax_paise,gst_bps,idempotency_key,request_hash,latitude,longitude,
+        pickup_name,pickup_latitude,pickup_longitude)
+       VALUES ($1,$2,$3,now(),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [actor.id,input.cityId,service,input.address,input.pin,net,total-net,area.gst_bps,
-        input.idempotencyKey,digest,input.location?.latitude,input.location?.longitude]);
+        input.idempotencyKey,digest,input.location.latitude,input.location.longitude,
+        area.pickup_name,area.pickup_latitude,area.pickup_longitude]);
     for (const l of lines) {
       await db.query('INSERT INTO order_lines(booking_id,product_id,variant,name,quantity,unit_paise) VALUES ($1,$2,$3,$4,$5,$6)',
         [booking.id,l.product,l.variant,l.name,l.quantity,l.unit_paise]);

@@ -228,7 +228,7 @@ test('multi-city services, fashion sizes and food orders use scoped transactiona
   }
   const line = { product:'kurta',variant:'M',quantity:2 };
   const draft = { channel:'shop',cityId:'hyderabad',pin:'500032',address:'Pilot street, Hyderabad',
-    expectedTotal:179800,lines:[line],idempotencyKey:randomUUID() };
+    location:{latitude:17.4476,longitude:78.3762},expectedTotal:179800,lines:[line],idempotencyKey:randomUUID() };
   const checkout = (body:unknown, code:number, role='customer') => api('/orders',code,{role,method:'POST',body});
   const stock = async () => (await pool.query("SELECT available FROM market_stock WHERE city_id='hyderabad' AND product_id='kurta' AND variant='M'")).rows[0].available;
   await checkout(draft,403,'partner');
@@ -258,6 +258,57 @@ test('multi-city services, fashion sizes and food orders use scoped transactiona
   assert.equal(meal.category_id,'food');
   assert.equal(meal.tax_paise+meal.net_paise,11900);
   assert.equal(meal.order_lines[0].name,'Masala dosa');
+});
+
+test('delivery requires a pin, applies the 25 km cap before dispatch and records pickup once', async () => {
+  const location={latitude:17.4476,longitude:78.3762};
+  const draft={cityId:'hyderabad',channel:'food',address:'Test road, Hyderabad',pin:'500032',
+    idempotencyKey:randomUUID(),expectedTotal:11900,lines:[{product:'dosa',variant:'1 piece',quantity:1}]};
+  const post=(body:unknown,code:number)=>api('/orders',code,{role:'customer',method:'POST',body});
+  const move=(latitude:number,code=201)=>api('/worker/location',code,{role:'employee',method:'POST',body:{...location,latitude}});
+  await post(draft,400);
+  await post({...draft,location,pickup_latitude:0},400);
+  await move(location.latitude);
+  await move(location.latitude+0.26,400);
+  const coverage=(radiusKm:number,dispatchKm:number)=>api('/admin/coverage/hyderabad',200,
+    {role:'admin',method:'PATCH',body:{...location,radiusKm,dispatchKm}});
+  await coverage(60,60);
+  const north=(km:number)=>location.latitude+km/6371*180/Math.PI;
+  await post({...draft,location:{...location,latitude:north(25.001)}},400);
+  const job=await post({...draft,location},201);
+  assert.match(job.pickup_name,/Kitchen/);
+  assert.notEqual(job.pickup_latitude,location.latitude);
+  const path='/bookings/'+job.id;
+  const roster=async()=> (await api('/admin'+path+'/assignees',200,{role:'admin'})).find((r:any)=>r.role==='employee');
+  assert.equal(await roster(),undefined);
+  await move(north(24.999));
+  const assigneeId=(await roster()).id;
+  await move(north(25.001));
+  assert.equal(await roster(),undefined);
+  const assign=(code:number)=>api(path+'/status',code,{role:'admin',method:'PATCH',body:{assigneeId,status:'assigned',version:1}});
+  await assign(400);
+  await api(path,404,{role:'employee'});
+  const feed=(channel:string)=>api('/bookings?channel='+channel,200,{role:'employee'});
+  assert.equal((await feed('food')).items.length,0);
+  await move(north(-24.9)); // In the city, over 25 km from the kitchen.
+  await assign(400);
+  await coverage(25,12);
+  await move(north(14));
+  await assign(400);
+  await move(north(1));
+  await assign(200);
+  assert.equal((await feed('food')).items[0].id,job.id);
+  for(const channel of ['shop','services']) assert.ok(!(await feed(channel)).items.some((x:any)=>x.id===job.id));
+  const step=(status:string,version:number,code:number,pickupConfirmed?:true)=>
+    api(path+'/status',code,{role:'employee',method:'PATCH',body:{status,version,pickupConfirmed}});
+  await step('accepted',2,200);
+  await step('completed',3,409);
+  await step('in_progress',3,400);
+  await step('in_progress',3,200,true);
+  assert.ok((await api(path,200,{role:'customer'})).picked_up_at);
+  await step('in_progress',3,409,true);
+  await step('completed',4,200);
+  await api(path+'/tracking',404,{role:'customer'});
 });
 
 test('checkout requires UPI and only a matching signed capture can settle once', async (t) => {

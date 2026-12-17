@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
-import { coordinates, distanceProjection, recentLocation } from './coverage';
+import { coordinates, dispatchArgs, dispatchRule } from './coverage';
 import { transaction } from './database';
 import { Actor, audit, city, id, sha256, validate } from './security';
 
@@ -15,6 +15,7 @@ const scope = `(
   ))) OR ($1 IN ('partner','employee') AND b.assigned_to=$2)
 )`;
 const publicBooking = `b.id,b.reference,b.status,b.version,b.scheduled_at,b.created_at,b.updated_at,
+  b.pickup_name,b.pickup_latitude,b.pickup_longitude,b.picked_up_at,
   b.address,b.pin,b.notes,b.latitude,b.longitude,b.city_id,c.name AS city_name,b.organization_id,o.name AS organization_name,
   b.customer_id,u.name AS customer_name,b.assigned_to,a.name AS assigned_name,b.service_id,s.name AS service_name,
   s.category_id,b.net_paise,b.tax_paise,b.net_paise+b.tax_paise AS total_paise,b.currency,
@@ -32,7 +33,7 @@ const draft = z.strictObject({
   notes: z.string().trim().max(500).optional(), organizationId: id.optional(),
   idempotencyKey: id, location: coordinates.optional(),
 });
-const transition = z.strictObject({ status: z.enum(statuses), version: z.number().int().positive(), assigneeId: id.optional() });
+const transition = z.strictObject({ status: z.enum(statuses), version: z.number().int().positive(), assigneeId: id.optional(), pickupConfirmed: z.literal(true).optional() });
 
 const args = (actor: Actor) => [actor.role, actor.id, actor.city_id];
 
@@ -47,13 +48,14 @@ export async function visibleBooking(db: Pool | PoolClient, actor: Actor, bookin
 
 export async function bookings(db: Pool, actor: Actor, query: unknown) {
   const filter = validate(z.strictObject({
-    city: city.optional(), status: z.enum(statuses).optional(),
+    city: city.optional(), status: z.enum(statuses).optional(), channel: z.enum(['services','food','shop']).optional(),
     page: z.coerce.number().int().min(1).max(10000).default(1),
   }), query);
-  const values = [...args(actor), filter.city ?? null, filter.status ?? null, (filter.page - 1) * 50];
+  const values = [...args(actor), filter.city ?? null, filter.status ?? null, (filter.page - 1) * 50, filter.channel ?? null];
   const { rows } = await db.query(
     `SELECT ${publicBooking} FROM bookings b ${joins} WHERE ${scope}
      AND ($4::text IS NULL OR b.city_id=$4) AND ($5::text IS NULL OR b.status=$5)
+     AND ($7::text IS NULL OR (CASE WHEN s.category_id IN ('shop','food') THEN s.category_id ELSE 'services' END)=$7)
      ORDER BY b.created_at DESC,b.id OFFSET $6 LIMIT 51`, values,
   );
   return { items: rows.slice(0, 50), page: filter.page, hasMore: rows.length > 50 };
@@ -126,6 +128,8 @@ export function changeBooking(pool: Pool, actor: Actor, bookingId: string, body:
       partner: { assigned: ['accepted'], accepted: ['in_progress'], in_progress: ['completed'] }[current as string] ?? [],
     };
     if (!allowed[actor.role].includes(input.status)) throw new ConflictException('This booking transition is unavailable');
+    const pickup = input.status === 'in_progress' && !!booking.pickup_name;
+    if (pickup !== !!input.pickupConfirmed) throw new BadRequestException('Confirm collection at the pickup point first');
     if ((input.status === 'assigned') !== Boolean(input.assigneeId)) {
       throw new BadRequestException('An assignee is required only when dispatching a booking');
     }
@@ -136,11 +140,12 @@ export function changeBooking(pool: Pool, actor: Actor, bookingId: string, body:
          FOR UPDATE OF u`, [input.assigneeId, booking.city_id],
       );
       if (!rowCount) throw new BadRequestException('Choose an active employee or approved partner in this city');
-      if (booking.latitude !== null) {
+      if (booking.latitude !== null || booking.order_lines) {
         const nearby = await db.query(
-          `SELECT 1 FROM users u JOIN cities c ON c.id=u.city_id ${recentLocation}
-           WHERE u.id=$1 AND ${distanceProjection}<=c.dispatch_km`,
-          [input.assigneeId, booking.latitude, booking.longitude],
+          `SELECT 1 FROM users u JOIN cities c ON c.id=u.city_id
+           JOIN worker_locations l ON l.user_id=u.id AND l.updated_at>=now()-interval '30 minutes'
+           WHERE u.id=$7 AND ${dispatchRule} FOR SHARE OF l,c`,
+          [...dispatchArgs(booking), input.assigneeId],
         );
         if (!nearby.rowCount) throw new BadRequestException('The assignee needs a recent location within dispatch range');
       }
@@ -158,8 +163,9 @@ export function changeBooking(pool: Pool, actor: Actor, bookingId: string, body:
       throw new ConflictException('Contact support to resolve a paid booking');
     }
     const { rows: [updated] } = await db.query(
-      `UPDATE bookings SET status=$1,assigned_to=coalesce($2,assigned_to),updated_at=now(),version=version+1
-       WHERE id=$3 RETURNING *`, [input.status, input.assigneeId ?? null, booking.id],
+      `UPDATE bookings SET status=$1,assigned_to=coalesce($2,assigned_to),updated_at=now(),version=version+1,
+         picked_up_at=CASE WHEN $4 THEN now() ELSE picked_up_at END
+       WHERE id=$3 RETURNING *`, [input.status, input.assigneeId ?? null, booking.id, pickup],
     );
     if (['cancelled','completed'].includes(updated.status)) {
       await db.query('DELETE FROM visit_locations WHERE booking_id=$1', [booking.id]);
