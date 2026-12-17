@@ -10,7 +10,18 @@ test('the web administrator sees and dispatches a booking created through the sa
   } });
   expect(login.ok()).toBeTruthy();
   const { token } = await login.json();
-  const scheduledAt = new Date(Date.now() + (8 * 24 + new Date().getSeconds()) * 3_600_000).toISOString();
+  const admin = await request.post(api + '/auth/login', { data: {
+    email: 'admin@onecare.test', password, expectedRole: 'admin',
+  } });
+  expect(admin.ok()).toBeTruthy();
+  const fixture = crypto.randomUUID();
+  const worker = await request.post(api + '/admin/staff', {
+    headers: { Authorization: 'Bearer ' + (await admin.json()).token },
+    data: { name: 'Dashboard Test Employee', email: fixture + '@onecare.test', password, phone: '9199991010', cityId: 'hyderabad', role: 'employee' },
+  });
+  expect(worker.status()).toBe(201);
+  const assignee = await worker.json();
+  const scheduledAt = new Date(Date.now() + 8 * 24 * 3_600_000).toISOString();
   const created = await request.post(api + '/bookings', { headers: { Authorization: 'Bearer ' + token }, data: {
     cityId: 'hyderabad', serviceId: 'leak-repair', pin: '500032', address: 'Dashboard integration fixture',
     scheduledAt, idempotencyKey: crypto.randomUUID(),
@@ -26,11 +37,11 @@ test('the web administrator sees and dispatches a booking created through the sa
   await page.getByRole('navigation').getByRole('button', { name: 'Bookings', exact: true }).click();
   await page.getByRole('button', { name: booking.reference, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Booking details' });
-  await dialog.getByLabel('Assign provider or employee').selectOption({ label: 'Priya Reddy · Employee' });
+  await dialog.getByLabel('Assign provider or employee').selectOption(assignee.id);
   await dialog.getByRole('button', { name: 'Assign booking' }).click();
   await expect(dialog).toBeHidden();
   const actual = await request.get(api + '/bookings/' + booking.id, { headers: { Authorization: 'Bearer ' + token } });
-  expect(await actual.json()).toMatchObject({ status: 'assigned', assigned_name: 'Priya Reddy' });
+  expect(await actual.json()).toMatchObject({ status: 'assigned', assigned_name: assignee.name });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
   await page.getByRole('navigation').getByRole('button', { name: 'Overview' }).click();
