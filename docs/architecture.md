@@ -97,6 +97,7 @@ Customer discovery uses a location entry point, a category grid, searchable serv
 | Customer interface | The built Flutter app rendered the live Hyderabad catalog and passed guest sign-in, booking form and OpenStreetMap pin selection in a mobile-sized browser. |
 | Admin interface | The responsive Next.js dashboard passed login, booking dispatch, narrow viewport, and saving a city coverage area in Playwright against the same API. |
 | Production package checks | NestJS compilation and Next.js static export passed. The npm production dependency audit returned zero known advisories at the time of testing. |
+| Customer Android package | The debug APK built successfully. Its embedded app identifier, teal launcher icon and customer artwork were checked. The USB device run is pending. |
 | Launch checks | Hosted services, signed iOS release, physical-device permissions, external payment provider sandbox and production integrations remain pending. |
 
 ## External credentials and decisions
