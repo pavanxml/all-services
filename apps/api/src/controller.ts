@@ -6,6 +6,7 @@ import * as booking from './bookings';
 import type { Config } from './config';
 import { nearbyAssignees, publishLocation, updateCoverage } from './coverage';
 import { transaction } from './database';
+import * as factors from './factors';
 import * as operations from './operations';
 import { startPayment, testWebhook } from './payments';
 import { Actor, audit, authenticate, bearer, city, email, hashPassword, id, name, openSession, password, phone, roles, validate, verifyPassword } from './security';
@@ -27,13 +28,13 @@ export class ApiController {
   @Get('capabilities')
   capabilities() {
     return { paymentMode: this.config.PAYMENT_MODE, maps: this.config.GOOGLE_MAPS_API_KEY ? 'google' : 'openstreetmap',
-      notifications: 'in_app', storage: 'private_postgres', currency: 'INR', timezone: 'Asia/Kolkata' };
+      authenticator: Boolean(this.config.MFA_KEY), sms: false, tracking: true, notifications: 'in_app', storage: 'private_postgres', currency: 'INR', timezone: 'Asia/Kolkata' };
   }
 
   @Post('auth/login')
   @HttpCode(200)
   async login(@Body() body: unknown) {
-    const input = validate(z.strictObject({ email, password, expectedRole: z.enum(roles) }), body);
+    const input = validate(z.strictObject({ email, password, expectedRole: z.enum(roles), code: factors.code.optional() }), body);
     const { rows: [record] } = await this.db.query<Actor & { password_digest: string }>(
       'SELECT id,name,email,role,city_id,password_digest FROM users WHERE email=$1 AND active', [input.email],
     );
@@ -41,8 +42,28 @@ export class ApiController {
       throw new UnauthorizedException('Sign-in details do not match this workspace');
     }
     const { password_digest: _, ...user } = record;
-    await audit(this.db, user, 'auth.login', 'user', user.id);
-    return openSession(this.db, user);
+    return factors.login(this.db, user, input.code, this.config.MFA_KEY);
+  }
+
+  @Get('auth/factor')
+  async factorStatus(@Req() req: Request) {
+    const user = await authenticate(this.db, req);
+    const {rows: [result]} = await this.db.query(
+      `SELECT a.user_id IS NOT NULL AS enabled, coalesce(cardinality(recovery_hashes),0) AS remaining,
+         coalesce(s.recovered_at>now()-interval '5 minutes',false) AS recovered
+       FROM sessions s LEFT JOIN authenticators a ON a.user_id=s.user_id WHERE s.user_id=$1 AND s.token_hash=$2`,
+      [user.id,bearer(req)]);
+    return result;
+  }
+
+  @Post('auth/factor/setup')
+  async setupFactor(@Req() req: Request, @Body() body: unknown) {
+    return factors.setup(this.db, await authenticate(this.db, req), bearer(req), body, this.config.MFA_KEY);
+  }
+
+  @Post('auth/factor/confirm')
+  async confirmFactor(@Req() req: Request, @Body() body: unknown) {
+    return factors.confirm(this.db, await authenticate(this.db, req), bearer(req), body, this.config.MFA_KEY);
   }
 
   @Post('auth/register')
@@ -111,6 +132,23 @@ export class ApiController {
   @Get('bookings/:id')
   async getBooking(@Req() req: Request, @Param('id') bookingId: string) {
     return booking.visibleBooking(this.db, await authenticate(this.db, req), validate(id, bookingId));
+  }
+
+  @Get('bookings/:id/tracking')
+  async getTracking(@Req() req: Request, @Param('id') bookingId: string) {
+    return booking.tracking(this.db, await authenticate(this.db, req, 'customer', 'partner', 'employee'), validate(id, bookingId));
+  }
+
+  @Post('bookings/:id/tracking')
+  async updateTracking(@Req() req: Request, @Param('id') bookingId: string, @Body() body: unknown) {
+    return booking.share(this.db, await authenticate(this.db, req, 'partner', 'employee'), validate(id, bookingId), bearer(req), body);
+  }
+
+  @Delete('bookings/:id/tracking')
+  @HttpCode(204)
+  async clearTracking(@Req() req: Request, @Param('id') bookingId: string) {
+    const worker = await authenticate(this.db, req, 'partner', 'employee');
+    await this.db.query('DELETE FROM visit_locations WHERE booking_id=$1 AND worker_id=$2', [validate(id, bookingId),worker.id]);
   }
 
   @Patch('bookings/:id/status')

@@ -70,6 +70,11 @@ class OnecareApi {
         );
       }
       return data;
+    } on FormatException {
+      throw const ApiError(
+        'ONECARE is restarting. Please try again shortly.',
+        0,
+      );
     } on TimeoutException {
       throw const ApiError(
         'ONECARE is taking longer than expected. Try again.',
@@ -83,7 +88,15 @@ class OnecareApi {
     }
   }
 
-  Future<Data> login(String email, String password, Workspace workspace) async {
+  Future<Data> login(String email, String password, Workspace workspace) =>
+      loginWithCode(email, password, workspace, null);
+
+  Future<Data> loginWithCode(
+    String email,
+    String password,
+    Workspace workspace,
+    String? code,
+  ) async {
     final result =
         await request(
               '/auth/login',
@@ -92,9 +105,13 @@ class OnecareApi {
                 'email': email.trim(),
                 'password': password,
                 'expectedRole': workspace.role,
+                'code': ?code?.trim(),
               },
             )
             as Data;
+    if (result['requiresOtp'] == true) {
+      throw const ApiError('Enter your authenticator or recovery code.', 428);
+    }
     token = result['token'] as String;
     return result['user'] as Data;
   }

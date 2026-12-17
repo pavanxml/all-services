@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Pool } from 'pg';
+import { TOTP } from 'otpauth';
+import { acceptedStep } from '../src/factors';
 import { app } from '../src/app';
 import { loadEnvironment, settings } from '../src/config';
 import { database, migrate } from '../src/database';
+import { startPayment, testWebhook } from '../src/payments';
 import { hashPassword } from '../src/security';
 
 loadEnvironment();
@@ -29,7 +32,7 @@ async function api(path: string, status: number, options: { role?: string; metho
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const payload = await response.text();
-  assert.equal(response.status, status, path + ' ' + payload);
+  assert.equal(response.status, status, path);
   return payload ? JSON.parse(payload) : undefined;
 }
 
@@ -194,4 +197,126 @@ test('city coverage and fresh worker radius are enforced by both search and assi
   const map = await api('/bookings/' + booking.id + '/map', 200, { role: 'customer' });
   assert.match(map.url, /mlat=17\.4476&mlon=78\.3762/);
   await api('/worker/location', 204, { role: 'partner', method: 'DELETE' });
+  const tracking = '/bookings/' + booking.id + '/tracking';
+  const publish = { role: 'partner', method: 'POST', body: center };
+  await api(tracking, 409, publish);
+  await api(transition, 200, { role: 'partner', method: 'PATCH', body: { version: 2, status: 'accepted' } });
+  assert.equal((await api(tracking, 200, { role: 'customer' })).location, null);
+  await api(tracking, 403, { ...publish, role: 'customer' });
+  await api(tracking, 404, { ...publish, role: 'employee' });
+  await api(tracking, 403, { role: 'admin' });
+  await api(tracking, 404, { role: 'other' });
+  await api(tracking, 400, { ...publish, body: { ...center, latitude: 94 } });
+  await api(tracking, 201, publish);
+  assert.equal((await api(tracking, 200, { role: 'customer' })).location.latitude, center.latitude);
+  await api(tracking, 204, { role: 'partner', method: 'DELETE' });
+  assert.equal((await api(tracking, 200, { role: 'customer' })).location, null);
+  await api(tracking, 201, publish);
+  await pool.query("UPDATE visit_locations SET updated_at=now()-interval '61 seconds'");
+  assert.equal((await api(tracking, 200, { role: 'customer' })).location, null);
+  await api(tracking, 201, publish);
+  await api(transition, 200, { role: 'customer', method: 'PATCH', body: { version: 3, status: 'cancelled' } });
+  await api(tracking, 404, { role: 'customer' });
+  await api(tracking, 409, publish);
+  assert.equal((await pool.query('SELECT 1 FROM visit_locations')).rowCount, 0);
+});
+
+test('checkout requires UPI and only a matching signed capture can settle once', async (t) => {
+  const customer = await api('/me', 200, { role: 'customer' });
+  const other = await api('/me', 200, { role: 'other' });
+  const booking = await api('/bookings', 201, { role: 'customer', method: 'POST', body: {
+    cityId: 'hyderabad', serviceId: 'ac-service', pin: '500032', address: 'Payment test apartment',
+    scheduledAt: new Date(Date.now() + 86_400_000).toISOString(), idempotencyKey: randomUUID(),
+  } });
+  await pool.query("UPDATE bookings SET status='completed' WHERE id=$1", [booking.id]);
+  const config = { ...settings(), PAYMENT_MODE: 'razorpay_test' as const,
+    RAZORPAY_KEY_ID: 'rzp_test_' + randomUUID(), RAZORPAY_KEY_SECRET: randomUUID(),
+    RAZORPAY_WEBHOOK_SECRET: randomUUID() };
+  const link = { id: 'plink_test', reference_id: '', short_url: 'https://example.invalid/checkout',
+    status: 'created', currency: 'INR', amount: booking.total_paise, upi_link: false };
+  const provider = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      assert.equal(url, 'https://api.razorpay.com/v1/payment_links');
+      const data = JSON.parse(String(init.body));
+      assert.equal(data.upi_link, true);
+      assert.equal(data.amount, booking.total_paise);
+      assert.equal(data.currency, 'INR');
+      link.reference_id = data.reference_id;
+    } else {
+      assert.equal(init.method, 'GET');
+      assert.equal(url, 'https://api.razorpay.com/v1/payment_links/' + link.id);
+    }
+    return Response.json(link);
+  });
+  const pay = () => startPayment(pool, config, customer, booking.id);
+  await assert.rejects(startPayment(pool, config, other, booking.id), { status: 404 });
+  await assert.rejects(pay(), { status: 502 });
+  link.upi_link = true;
+  assert.equal((await pay()).checkoutUrl, link.short_url);
+  link.upi_link = false;
+  await assert.rejects(pay(), { status: 502 });
+  provider.mock.restore();
+
+  const eventId = randomUUID();
+  const capture = (method = 'upi', amount = booking.total_paise, key = config.RAZORPAY_WEBHOOK_SECRET) => {
+    const body = { event: 'payment_link.paid', payload: {
+      payment_link: { entity: { id: link.id, reference_id: link.reference_id, status: 'paid',
+        currency: 'INR', amount_paid: booking.total_paise } },
+      payment: { entity: { id: 'pay_test', status: 'captured', method, currency: 'INR', amount } },
+    } };
+    const raw = Buffer.from(JSON.stringify(body));
+    const signature = createHmac('sha256', key).update(raw).digest('hex');
+    return testWebhook(pool, config, raw, signature, eventId, body);
+  };
+  await assert.rejects(capture('upi', booking.total_paise, randomUUID()), { status: 401 });
+  await assert.rejects(capture('card'), { status: 400 });
+  await assert.rejects(capture('upi', booking.total_paise + 1), { status: 404 });
+  await api('/bookings/' + booking.id + '/invoice', 404, { role: 'customer' });
+  await Promise.all([capture(), capture()]);
+  assert.equal((await pool.query('SELECT id FROM invoices WHERE booking_id=$1', [booking.id])).rowCount, 1);
+  assert.equal((await pool.query('SELECT 1 FROM payment_events WHERE provider_event=$1', [eventId])).rowCount, 1);
+});
+
+test('only confirmed, fresh authenticator codes or single-use recovery codes can create sessions', async t => {
+  const server = await app(pool, { ...settings(), REDIS_URL: undefined, MFA_KEY: randomBytes(32).toString('hex') });
+  await server.instance.listen(0, '127.0.0.1');
+  const previous = origin;
+  origin = 'http://127.0.0.1:' + server.instance.getHttpServer().address().port;
+  t.after(async () => { origin = previous; await server.instance.close(); });
+  const credentials = { email: 'other@onecare.test', password: secret, expectedRole: 'customer' };
+  const post = (path: string, status: number, body: unknown, role?: string) =>
+    api('/auth/'+path, status, { method: 'POST', body, role });
+  const setup = (role: string) => post('factor/setup', 201, { password: secret }, role);
+  tokens.old = (await post('login', 200, credentials)).token;
+  await post('factor/setup', 401, {password: secret+'wrong'}, 'other');
+  const expired = await setup('other');
+  await pool.query("UPDATE authenticator_setups SET expires_at=now()-interval '1 second'");
+  await post('factor/confirm', 401, {code:TOTP.generate({secret:expired.secret})}, 'other');
+  const enrollment = await setup('other');
+  const code = TOTP.generate({ secret: enrollment.secret });
+  assert.equal(acceptedStep(enrollment.secret, code, -1, Date.now()+120000), null);
+  await post('factor/confirm', 401, {code}, 'old');
+  const {recoveryCodes} = await post('factor/confirm', 201, {code}, 'other');
+  await api('/me', 401, {role:'old'});
+  assert.deepEqual(await post('login', 200, credentials), {requiresOtp:true});
+  await post('login', 401, {...credentials,code});
+  const db = (await pool.query('SELECT * FROM authenticators')).rows[0];
+  assert.ok(!db.sealed_secret.includes(enrollment.secret));
+  assert.ok(!JSON.stringify(db).includes(recoveryCodes[0].replaceAll('-', '')));
+  const race = async (token: string) => {
+    const replies = await Promise.all([1,2].map(() => fetch(origin+'/v1/auth/login', {method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({...credentials,code:token})})));
+    assert.deepEqual(replies.map(r=>r.status).sort(), [200,401]);
+    return (await replies.find(r=>r.ok)!.json()).token;
+  };
+  await race(TOTP.generate({secret:enrollment.secret,timestamp:(Number(db.last_step)+1)*30000}));
+  tokens.recovered = await race(recoveryCodes[0]);
+  assert.equal((await api('/auth/factor',200,{role:'recovered'})).remaining,7);
+  const replacement = await setup('recovered');
+  await post('factor/confirm',201,{code:TOTP.generate({secret:replacement.secret})},'recovered');
+  await api('/me',401,{role:'other'});
+  await post('login',401,{...credentials,code:recoveryCodes[1]});
+  await pool.query('UPDATE users SET factor_failures=4 WHERE email=$1',[credentials.email]);
+  await post('login',401,{...credentials,code:'invalid'});
+  await post('login',429,credentials);
 });

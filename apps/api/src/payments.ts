@@ -46,17 +46,27 @@ export function startPayment(pool: Pool, config: Config, actor: Actor, bookingId
       await settle(db, payment, null, actor);
       return { mode, status: 'paid' };
     }
-    if (payment.checkout_url) return { mode, status: 'pending', checkoutUrl: payment.checkout_url };
+    // Older pending links could offer other methods. Check the provider before reusing one.
+    const existing = payment.provider_order;
     const credentials = Buffer.from(config.RAZORPAY_KEY_ID + ':' + config.RAZORPAY_KEY_SECRET).toString('base64');
-    const response = await fetch('https://api.razorpay.com/v1/payment_links', {
-      method: 'POST', signal: AbortSignal.timeout(8000),
+    const endpoint = 'https://api.razorpay.com/v1/payment_links' + (existing ? '/' + encodeURIComponent(existing) : '');
+    const response = await fetch(endpoint, {
+      method: existing ? 'GET' : 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
       headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/json' },
-      body: JSON.stringify({ amount: booking.total_paise, currency: 'INR', reference_id: payment.id,
+      body: existing ? undefined : JSON.stringify({ upi_link: true, amount: booking.total_paise, currency: 'INR', reference_id: payment.id,
         description: 'ONECARE sandbox ' + booking.reference, accept_partial: false,
         notify: { sms: false, email: false }, reminder_enable: false }),
     }).catch(() => { throw new BadGatewayException('Razorpay test checkout is unavailable'); });
     if (!response.ok) throw new BadGatewayException('Razorpay test checkout could not be created');
-    const link = z.object({ id: z.string(), short_url: z.url().refine((value) => new URL(value).protocol === 'https:') }).parse(await response.json());
+    const parsed = z.object({
+      id: z.string().min(1), upi_link: z.union([z.literal(true), z.literal('true')]),
+      amount: z.literal(booking.total_paise), currency: z.literal('INR'), reference_id: z.literal(payment.id),
+      status: z.literal('created'), short_url: z.url().refine((value) => new URL(value).protocol === 'https:'),
+    }).safeParse(await response.json().catch(() => null));
+    if (!parsed.success || (existing && parsed.data.id !== existing)) {
+      throw new BadGatewayException('A matching UPI-only test link could not be verified');
+    }
+    const link = parsed.data;
     await db.query('UPDATE payments SET provider_order=$2,checkout_url=$3 WHERE id=$1', [payment.id, link.id, link.short_url]);
     return { mode, status: 'pending', checkoutUrl: link.short_url };
   });
@@ -71,16 +81,20 @@ export async function testWebhook(pool: Pool, config: Config, raw: Buffer | unde
   if (event.event !== 'payment_link.paid') return { ignored: true };
   const key = validate(z.string().min(1).max(200), eventId);
   const payload = validate(z.object({
-    payment_link: z.object({ entity: z.object({ id: z.string(), currency: z.literal('INR'),
+    payment_link: z.object({ entity: z.object({ id: z.string().min(1), reference_id: z.uuid(), currency: z.literal('INR'),
       amount_paid: z.number().int().positive(), status: z.literal('paid') }) }),
-    payment: z.object({ entity: z.object({ id: z.string(), status: z.literal('captured') }) }),
+    payment: z.object({ entity: z.object({ id: z.string().min(1), method: z.literal('upi'),
+      currency: z.literal('INR'), amount: z.number().int().positive(), status: z.literal('captured') }) }),
   }), event.payload);
   const link = payload.payment_link.entity;
   return transaction(pool, async (db) => {
     const { rows: [payment] } = await db.query(
       "SELECT * FROM payments WHERE provider_order=$1 AND mode='razorpay_test' FOR UPDATE", [link.id],
     );
-    if (!payment || payment.amount_paise !== link.amount_paid) throw new NotFoundException('Payment reference or amount does not match');
+    if (!payment || payment.id !== link.reference_id || payment.amount_paise !== link.amount_paid ||
+        payment.amount_paise !== payload.payment.entity.amount) {
+      throw new NotFoundException('Payment reference or amount does not match');
+    }
     const { rowCount } = await db.query('INSERT INTO payment_events VALUES ($1,$2,now()) ON CONFLICT DO NOTHING', [key, payment.id]);
     if (rowCount && payment.status !== 'paid') await settle(db, payment, payload.payment.entity.id, null);
     return { received: true };

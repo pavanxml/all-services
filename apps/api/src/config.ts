@@ -10,6 +10,7 @@ export function loadEnvironment() {
 export function settings() {
   return z.object({
     DATABASE_URL: z.url(),
+    MFA_KEY: z.string().min(32).optional(),
     REDIS_URL: z.url().optional(),
     PORT: z.coerce.number().min(1).max(65535).default(4100),
     HOST: z.string().default('127.0.0.1'),
@@ -20,7 +21,10 @@ export function settings() {
     RAZORPAY_KEY_SECRET: z.string().min(12).optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().min(16).optional(),
     GOOGLE_MAPS_API_KEY: z.string().min(16).optional(),
-  }).refine(
+  }).refine((value) => process.env.NODE_ENV !== 'production' ||
+    (Boolean(value.MFA_KEY) && value.PAYMENT_MODE !== 'local_sandbox'),
+    'Hosted deployments require MFA_KEY and forbid simulated payments',
+  ).refine(
     (value) => value.PAYMENT_MODE !== 'razorpay_test' ||
       Boolean(value.RAZORPAY_KEY_ID && value.RAZORPAY_KEY_SECRET && value.RAZORPAY_WEBHOOK_SECRET),
     'Razorpay test mode requires test credentials and a webhook secret',

@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, Clock3, Grid2X2, Headphones, IndianRupee, LayoutDashboard, LogOut, MapPin, Menu, Radio, Search, ShieldCheck, Users, X } from 'lucide-react';
+import { Eye, EyeOff, ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, Clock3, Headphones, IndianRupee, LayoutDashboard, LogOut, MapPin, Menu, Radio, Search, ShieldCheck, Users, X } from 'lucide-react';
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
 import { Actor, api, Assignee, Audit, Booking, City, dateTime, label, money, Partner, request, RequestError, subscribe, Summary, Ticket } from './client';
 import { Coverage } from './coverage';
@@ -18,7 +18,7 @@ const empty: WorkspaceData = {
 };
 
 function Brand() {
-  return <div className="brand"><span className="brand-icon"><Grid2X2 size={20} strokeWidth={2.6}/></span><strong>ONECARE</strong></div>;
+  return <div className="brand"><img src="/brand.webp" alt="ONECARE" width="56" height="56"/><div>ONECARE<small>Administration</small></div></div>;
 }
 
 function Badge({ status }: {status: string}) {
@@ -26,6 +26,8 @@ function Badge({ status }: {status: string}) {
 }
 
 function Login({ onLogin }: { onLogin: (session: Session) => void }) {
+  const [challenge, setChallenge] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -34,23 +36,30 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
     setBusy(true);
     setError('');
     try {
-      onLogin(await request<Session>('/auth/login', undefined, 'POST', {
+      const result = await request<Session | {requiresOtp:true}>('/auth/login', undefined, 'POST', {
         email: String(form.get('email')).trim(), password: form.get('password'), expectedRole: 'admin',
-      }));
+        code: form.get('code') || undefined,
+      });
+      if ('requiresOtp' in result) setChallenge(true);
+      else onLogin(result);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not sign in');
     } finally { setBusy(false); }
   }
   return <main className="login">
     <section className="login-panel">
-      <Brand/><div className="login-graphic"><Activity size={132} strokeWidth={0.75}/><div className="orbit"/></div>
-      <div><p className="kicker">OPERATIONS WORKSPACE</p><h1>Run everyday<br/>services better.</h1><p>Dispatch bookings, review providers and support customers from one workspace.</p></div>
+      <Brand/>
+      <div><p className="kicker">SERVICE OPERATIONS</p><h1>Every city.<br/>One workspace.</h1>
+      <p>Assign bookings, verify partners and resolve service requests across your cities.</p></div>
+      <img className="cityscape" src="/neighbourhood.webp" alt=""/>
     </section>
     <section className="login-form"><div><span className="icon soft"><ShieldCheck size={21}/></span><h2>Admin sign in</h2><p>Use your ONECARE administrator account.</p>
       <form onSubmit={submit}>
         <label>Email address<input required type="email" name="email" autoComplete="username" placeholder="you@example.in"/></label>
-        <label>Password<input required type="password" name="password" minLength={12} autoComplete="current-password" placeholder="Enter password"/></label>
+        <div className="password"><label htmlFor="password">Password</label><input id="password" required type={visible?'text':'password'} name="password" minLength={12} maxLength={128} autoComplete="current-password" placeholder="Enter password"/>
+          <button type="button" className="small-button" aria-label={visible?'Hide password':'Show password'} onClick={()=>setVisible(!visible)}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button></div>
         {error && <p role="alert" className="alert">{error}</p>}
+        {challenge && <label>Authenticator or recovery code<input required autoFocus name="code" type="password" autoComplete="one-time-code" maxLength={64}/></label>}
         <button className="primary" disabled={busy}>{busy ? 'Connecting…' : 'Sign in'}<ArrowRight size={17}/></button>
       </form></div>
     </section>
@@ -92,7 +101,7 @@ function Trend({ summary }: { summary: Summary }) {
 function Operations({ summary, go }: { summary: Summary; go: (value: Page) => void }) {
   const dispatched = summary.activity.filter((row) => ['assigned','accepted','in_progress'].includes(row.status)).reduce((count, row) => count + row.count, 0);
   return <article className="card signals">
-    <div className="card-title"><div><h2>Operations queue</h2><p>Work requiring attention</p></div></div>
+    <div className="card-title"><div><h2>Operations queue</h2><p>Assignments, support and providers</p></div></div>
     {([
       ['Active assignments', dispatched, 'Bookings', Clock3, 'soft'],
       ['Open support tickets', summary.openTickets, 'Support', CircleHelp, 'peach'],
@@ -106,11 +115,11 @@ function Operations({ summary, go }: { summary: Summary; go: (value: Page) => vo
 function Table({ bookings, open }: { bookings: Booking[]; open: (booking: Booking) => void }) {
   if (!bookings.length) return <div className="blank">No bookings match this view.</div>;
   return <div className="table-scroll"><table>
-    <thead><tr><th>Booking</th><th>Service &amp; customer</th><th>City</th><th>Status</th><th>Amount</th><th aria-label="Details"/></tr></thead>
+    <thead><tr><th>Booking</th><th>Service &amp; customer</th><th>City</th><th>Visit (IST)</th><th>Status</th><th>Amount</th><th aria-label="Details"/></tr></thead>
     <tbody>{bookings.map((booking) => <tr key={booking.id}>
       <td><button className="text-button" onClick={() => open(booking)}>{booking.reference}</button></td>
       <td><strong>{booking.service_name}</strong><small>{booking.customer_name}{booking.organization_name ? ' · ' + booking.organization_name : ''}</small></td>
-      <td>{booking.city_name}</td><td><Badge status={booking.status}/></td><td className="amount">{money(booking.total_paise)}</td>
+      <td>{booking.city_name}</td><td>{dateTime(booking.scheduled_at)}</td><td><Badge status={booking.status}/></td><td className="amount">{money(booking.total_paise)}</td>
       <td><button className="small-button" aria-label={'Open ' + booking.reference} onClick={() => open(booking)}><ArrowRight size={17}/></button></td>
     </tr>)}</tbody>
   </table></div>;
@@ -137,7 +146,7 @@ function Detail({ booking, token, close, changed }: {booking: Booking; token: st
   return <div className="overlay" onClick={close}><section aria-modal="true" role="dialog" aria-label="Booking details" className="modal" onClick={(event) => event.stopPropagation()}>
     <div className="card-title"><div><p className="kicker">{booking.reference}</p><h2>{booking.service_name}</h2></div>
       <button className="small-button" aria-label="Close booking details" onClick={close}><X size={20}/></button></div>
-    <Badge status={booking.status}/><dl><dt>Customer</dt><dd>{booking.customer_name}</dd><dt>City</dt><dd>{booking.city_name}</dd>
+    <Badge status={booking.status}/><dl><dt>Customer</dt><dd>{booking.customer_name}</dd><dt>Address</dt><dd>{booking.address}, {booking.city_name} {booking.pin}</dd>
       <dt>Scheduled</dt><dd>{dateTime(booking.scheduled_at)} IST</dd><dt>Assignee</dt><dd>{booking.assigned_name ?? 'Unassigned'}</dd>
       <dt>Total</dt><dd>{money(booking.total_paise)}</dd></dl>
     {booking.status === 'requested' && <label>Assign provider or employee<select value={assignee} onChange={(event) => setAssignee(event.target.value)}>
@@ -152,6 +161,7 @@ function Detail({ booking, token, close, changed }: {booking: Booking; token: st
 }
 
 export default function Dashboard() {
+  const [security,setSecurity] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [page, setPage] = useState<Page>('Overview');
   const [city, setCity] = useState('');
@@ -171,7 +181,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(false);
   const [menu, setMenu] = useState(false);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
-  const go = (value: Page) => { setPage(value); setQuery(''); setBookPage(1); setMenu(false); };
+  const go = (value: Page) => { setPage(value); setQuery(''); setFilter(''); setBookPage(1); setMenu(false); };
 
   useEffect(() => {
     if (!session) return;
@@ -207,10 +217,20 @@ export default function Dashboard() {
     return () => { active = false; };
   }, [session, page, city, days, bookPage, filter, revision]);
 
+  const activeId = booking?.id;
+  useEffect(() => {
+    if (!activeId || !session) return;
+    let current = true;
+    request<Booking>('/bookings/' + activeId, session.token).then(item => {
+      if (current) setBooking(previous => previous?.id === item.id && item.version > previous.version ? item : previous);
+    }).catch(value => { if (current) setError(value.message); });
+    return () => { current = false; };
+  }, [revision, activeId, session]);
+
   const logout = async () => {
     if (!session) return;
     try { await request('/auth/logout', session.token, 'POST'); } finally {
-      setSession(null); setData(empty); setBooking(null); setReview(null); setCity(''); go('Overview');
+      setSecurity(false); setSession(null); setData(empty); setBooking(null); setReview(null); setCity(''); go('Overview');
     }
   };
   if (!session) return <Login onLogin={setSession}/>;
@@ -223,10 +243,12 @@ export default function Dashboard() {
   const cityLabel = cities.find((item) => item.id === (city || session.user.city_id))?.name ?? 'All cities';
   const coverageCity = cities.find((item) => item.id === (city || session.user.city_id)) ?? cities[0];
   return <div className="shell">
+    {menu && <button className="dismiss" aria-label="Close navigation" onClick={()=>setMenu(false)}/>}
     <aside className={'sidebar ' + (menu ? 'shown' : '')}>
       <Brand/><p className="nav-label">WORKSPACE</p>
       <nav aria-label="Administration">{nav.map(([item, Icon]) => <button className={page === item ? 'selected' : ''} key={item} onClick={() => go(item)}><Icon size={19}/>{item}</button>)}</nav>
-      <div className="sidebar-footer"><div className="environment"><span className="signal"/> Admin console</div>
+      <div className="sidebar-footer"><div className="environment"><span className="signal"/> {session.user.name}</div>
+        <button onClick={()=>{setMenu(false);setSecurity(true);}}><ShieldCheck size={18}/> Account security</button>
         <button onClick={logout}><LogOut size={18}/> Sign out</button></div>
     </aside>
     <main className="main">
@@ -295,7 +317,8 @@ export default function Dashboard() {
           saved={(item) => setCities((current) => current.map((city) => city.id === item.id ? item : city))}/>}
       </section>
     </main>
-    {booking && <Detail key={booking.id} booking={booking} token={session.token} close={() => setBooking(null)} changed={refresh}/>}
+    {security && <Authenticator token={session.token} close={()=>setSecurity(false)}/>}
+    {booking && <Detail key={booking.id + booking.version} booking={booking} token={session.token} close={() => setBooking(null)} changed={refresh}/>}
     {review && <div className="overlay" onClick={() => setReview(null)}><section className="modal" role="dialog" aria-modal="true" aria-label="Review provider" onClick={(event) => event.stopPropagation()}>
       <div className="card-title"><h2>{review.business_name}</h2><button className="small-button" aria-label="Close provider review" onClick={() => setReview(null)}><X size={20}/></button></div>
       <Badge status={review.status}/><p>{review.note}</p>
@@ -318,4 +341,53 @@ export default function Dashboard() {
       {error && <p className="alert" role="alert">{error}</p>}
     </section></div>}
   </div>;
+}
+
+function Authenticator({token,close}:{token:string;close:()=>void}) {
+  const [factor,setFactor]=useState<{enabled:boolean;remaining:number;recovered:boolean}>();
+  const [secret,setSecret]=useState('');
+  const [codes,setCodes]=useState<string[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    request<NonNullable<typeof factor>>('/auth/factor',token).then(setFactor).catch(e=>setError(e.message));
+  },[token]);
+  useEffect(()=>{
+    if (!secret) return;
+    const timer=setTimeout(()=>{setSecret('');setError('Your setup key expired. Please start again.');},600000);
+    return ()=>clearTimeout(timer);
+  },[secret]);
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    const form=event.currentTarget;
+    const values=new FormData(form);
+    setBusy(true);setError('');
+    try{
+      if(!secret){
+        const result=await request<{secret:string}>('/auth/factor/setup',token,'POST',{
+          password:values.get('password'),code:values.get('code')||undefined});
+        form.reset();setSecret(result.secret);
+      } else {
+        const result=await request<{recoveryCodes:string[]}>('/auth/factor/confirm',token,'POST',{code:values.get('code')});
+        form.reset();setCodes(result.recoveryCodes);setSecret('');
+      }
+    }catch(e){setError(e instanceof Error?e.message:'Unable to update security');}
+    finally{setBusy(false);}
+  }
+  return <div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-label="Account security">
+    <h2>Two-step sign-in</h2>
+    {codes.length>0?<><p>Save these recovery codes privately. Each works once. Other devices have been signed out.</p>
+      <code className="private-codes">{codes.join('\n')}</code></>:
+    factor && <form className="factor" onSubmit={submit} key={secret?'verify':'setup'}>
+      {secret?<><p>Add ONECARE to your authenticator with this time-based key. It expires in 10 minutes.</p>
+        <code className="private-codes">{secret}</code></>:<>
+        <p>{factor.enabled?'Enabled · '+factor.remaining+' recovery codes left. A replacement invalidates your old key and codes.':'Protect your account with a free authenticator app.'}</p>
+        <label>Current password<input required name="password" type="password" autoComplete="current-password"/></label></>}
+      {(secret||factor.enabled&&!factor.recovered)&&<label>{secret?'New 6-digit code':'Current OTP or recovery code'}
+        <input name="code" required type="password" autoComplete="one-time-code" maxLength={64}/></label>}
+      <button disabled={busy} className="primary">{secret?'Verify and enable':factor.enabled?'Replace authenticator':'Set up authenticator'}</button>
+    </form>}
+    {error&&<p role="alert">{error}</p>}
+    <button disabled={busy} onClick={close}>{codes.length?'I saved my codes':'Close'}</button>
+  </section></div>;
 }

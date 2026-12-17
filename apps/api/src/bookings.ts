@@ -158,6 +158,9 @@ export function changeBooking(pool: Pool, actor: Actor, bookingId: string, body:
       `UPDATE bookings SET status=$1,assigned_to=coalesce($2,assigned_to),updated_at=now(),version=version+1
        WHERE id=$3 RETURNING *`, [input.status, input.assigneeId ?? null, booking.id],
     );
+    if (['cancelled','completed'].includes(updated.status)) {
+      await db.query('DELETE FROM visit_locations WHERE booking_id=$1', [booking.id]);
+    }
     await logStatus(db, actor, updated);
     return visibleBooking(db, actor, booking.id);
   });
@@ -170,4 +173,35 @@ export async function bookingEvents(db: Pool, actor: Actor, current: string) {
     [...args(actor), current],
   );
   return rows;
+}
+
+export async function tracking(db: Pool, actor: Actor, bookingId: string) {
+  const { rows: [item] } = await db.query(
+    `SELECT l.latitude, l.longitude, l.updated_at,
+      floor(extract(epoch FROM now()-l.updated_at))::int AS age_seconds
+     FROM bookings b LEFT JOIN visit_locations l ON l.booking_id=b.id AND l.worker_id=b.assigned_to
+       AND l.updated_at>now()-interval '60 seconds' AND EXISTS (
+         SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+         WHERE s.token_hash=l.token_hash AND s.expires_at>now() AND u.active AND u.id=l.worker_id)
+     WHERE b.id=$1 AND (b.customer_id=$2 OR b.assigned_to=$2)
+       AND b.latitude IS NOT NULL AND b.status IN ('accepted','in_progress')`, [bookingId,actor.id]);
+  if (!item) throw new NotFoundException('Visit unavailable');
+  return { location: item.updated_at ? item : null };
+}
+
+export async function share(db: Pool, actor: Actor, bookingId: string, session: string, body: unknown) {
+  const point = validate(coordinates, body);
+  return transaction(db, async client => {
+    const item = await visibleBooking(client, actor, bookingId, true);
+    if (item.assigned_to !== actor.id || item.latitude === null || !['accepted','in_progress'].includes(item.status)) {
+      throw new ConflictException('Only the assigned worker can share on an active pinned visit');
+    }
+    const {rows: [location]} = await client.query(
+      `INSERT INTO visit_locations (booking_id,worker_id,token_hash,latitude,longitude)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT(booking_id) DO UPDATE SET
+       worker_id=$2,token_hash=$3,latitude=$4,longitude=$5,updated_at=now()
+       RETURNING latitude,longitude,updated_at,0 AS age_seconds`,
+      [item.id,actor.id,session,point.latitude,point.longitude]);
+    return { location };
+  });
 }

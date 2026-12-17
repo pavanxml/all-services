@@ -7,15 +7,17 @@ async function main() {
   const config = settings();
   const pool = database(config.DATABASE_URL);
   pool.on('error', () => process.stderr.write('A database connection failed\n'));
-  await migrate(pool);
+  await migrate(pool, process.env.SCHEMA_MODE === 'verify');
   const cleanExpired = async () => {
     await pool.query('DELETE FROM sessions WHERE expires_at<now()');
+    await pool.query("DELETE FROM authenticator_setups WHERE expires_at<=now()");
+    await pool.query("DELETE FROM visit_locations WHERE updated_at<=now()-interval '60 seconds'");
     await pool.query("DELETE FROM worker_locations WHERE updated_at<now()-interval '30 minutes'");
   };
   await cleanExpired();
   const maintenance = setInterval(() => {
     cleanExpired().catch(() => process.stderr.write('Scheduled expiry cleanup failed\n'));
-  }, 5 * 60_000);
+  }, 60_000);
   maintenance.unref();
   const { instance, closeRedis } = await app(pool, config);
   await instance.listen(config.PORT, config.HOST);
@@ -30,8 +32,8 @@ async function main() {
   process.once('SIGINT', shutdown);
 }
 
-main().catch((error: Error) => {
-  process.stderr.write('ONECARE startup failed: ' + error.message + '\n');
+main().catch(() => {
+  process.stderr.write('ONECARE startup failed. Check environment configuration, TLS and migrations.\n');
   process.exitCode = 1;
   setTimeout(() => process.exit(1), 100).unref();
 });

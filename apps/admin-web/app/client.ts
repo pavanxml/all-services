@@ -1,7 +1,7 @@
 export type Actor = { id: string; name: string; email: string; role: 'admin'; city_id: string | null };
 export type City = { id: string; name: string; pins: string[]; center_lat: number; center_lng: number; radius_km: number; dispatch_km: number };
 export type Booking = {
-  id: string; reference: string; city_id: string; city_name: string; customer_name: string;
+  id: string; reference: string; address: string; pin: string; city_id: string; city_name: string; customer_name: string;
   service_name: string; status: string; total_paise: number; version: number; scheduled_at: string;
   assigned_name: string | null; organization_name: string | null;
 };

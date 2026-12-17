@@ -30,8 +30,13 @@ test('the web administrator sees and dispatches a booking created through the sa
   const booking = await created.json();
 
   await page.goto('/');
+  await expect(page.getByAltText('ONECARE')).toBeVisible();
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide password' }).click();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
   await page.getByLabel('Email address').fill('admin@onecare.test');
-  await page.getByLabel('Password').fill(password!);
+  await page.getByLabel('Password', { exact: true }).fill(password!);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: 'Bookings', exact: true }).click();
@@ -46,7 +51,9 @@ test('the web administrator sees and dispatches a booking created through the sa
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
   await page.getByRole('navigation').getByRole('button', { name: 'Overview' }).click();
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent bookings' })).toBeVisible();
   await expect.poll(() => page.locator('html').evaluate((root) => root.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect.poll(() => page.locator('.booking-card .table-scroll').evaluate(root => root.scrollWidth <= root.clientWidth)).toBeTruthy();
   if (process.env.ONECARE_SCREENSHOT_PATH) {
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.screenshot({ path: process.env.ONECARE_SCREENSHOT_PATH, fullPage: true });

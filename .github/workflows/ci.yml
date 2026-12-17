@@ -54,9 +54,11 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
   android:
+    needs: integration
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         app: [customer, partner, employee, admin-mobile]
     steps:

@@ -59,7 +59,7 @@ export async function authenticate(db: Pool, request: Request, ...allowed: Role[
   return user;
 }
 
-export async function openSession(db: Pool, user: Actor) {
+export async function openSession(db: Pool | PoolClient, user: Actor) {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + expiryHours * 3_600_000);
   await db.query('INSERT INTO sessions (token_hash,user_id,expires_at) VALUES ($1,$2,$3)', [sha256(token), user.id, expiresAt]);
