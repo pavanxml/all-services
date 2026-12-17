@@ -8,7 +8,7 @@ typedef Data = Map<String, dynamic>;
 
 const apiAddress = String.fromEnvironment(
   'ONECARE_API_URL',
-  defaultValue: 'http://127.0.0.1:4100',
+  defaultValue: 'https://onecare-pavanxml-api.onrender.com',
 );
 
 enum Workspace {

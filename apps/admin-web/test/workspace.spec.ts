@@ -1,20 +1,22 @@
 import { expect, test } from '@playwright/test';
 
 const password = process.env.DEMO_PASSWORD;
+const prefix = process.env.ONECARE_TEST_PREFIX ?? '';
 const api = (process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:4100') + '/v1';
 
 test('the web administrator sees and dispatches a booking created through the same API', async ({ page, request }) => {
+  if (!api.startsWith('http://127.0.0.1:') && (!prefix || !api.startsWith('https://'))) throw new Error('Use dedicated pilot credentials over HTTPS');
   test.skip(!password, 'Start the local demo API and set DEMO_PASSWORD');
   const login = await request.post(api + '/auth/login', { data: {
-    email: 'customer@onecare.test', password, expectedRole: 'customer',
+    email: prefix+'customer@onecare.test', password, expectedRole: 'customer',
   } });
   expect(login.ok()).toBeTruthy();
   const { token } = await login.json();
   const admin = await request.post(api + '/auth/login', { data: {
-    email: 'admin@onecare.test', password, expectedRole: 'admin',
+    email: prefix+'admin@onecare.test', password, expectedRole: 'admin',
   } });
   expect(admin.ok()).toBeTruthy();
-  const fixture = crypto.randomUUID();
+  const fixture = prefix + crypto.randomUUID();
   const worker = await request.post(api + '/admin/staff', {
     headers: { Authorization: 'Bearer ' + (await admin.json()).token },
     data: { name: 'Dashboard Test Employee', email: fixture + '@onecare.test', password, phone: '9199991010', cityId: 'hyderabad', role: 'employee' },
@@ -35,10 +37,13 @@ test('the web administrator sees and dispatches a booking created through the sa
   await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
   await page.getByRole('button', { name: 'Hide password' }).click();
   await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
-  await page.getByLabel('Email address').fill('admin@onecare.test');
+  await page.getByLabel('Email address').fill(prefix+'admin@onecare.test');
   await page.getByLabel('Password', { exact: true }).fill(password!);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await page.getByRole('button', {name:'Account security'}).click();
+  await expect(page.getByRole('button',{name:'Set up authenticator'})).toBeVisible();
+  await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByRole('navigation').getByRole('button', { name: 'Bookings', exact: true }).click();
   await page.getByRole('button', { name: booking.reference, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Booking details' });
@@ -54,8 +59,8 @@ test('the web administrator sees and dispatches a booking created through the sa
   await expect(page.getByRole('heading', { name: 'Recent bookings' })).toBeVisible();
   await expect.poll(() => page.locator('html').evaluate((root) => root.scrollWidth)).toBeLessThanOrEqual(390);
   await expect.poll(() => page.locator('.booking-card .table-scroll').evaluate(root => root.scrollWidth <= root.clientWidth)).toBeTruthy();
+  await page.setViewportSize({ width: 1366, height: 900 });
   if (process.env.ONECARE_SCREENSHOT_PATH) {
-    await page.setViewportSize({ width: 1366, height: 900 });
     await page.screenshot({ path: process.env.ONECARE_SCREENSHOT_PATH, fullPage: true });
   }
   await request.patch(api + '/bookings/' + booking.id + '/status', { headers: { Authorization: 'Bearer ' + token },
@@ -66,6 +71,7 @@ test('the web administrator sees and dispatches a booking created through the sa
   await page.getByRole('button', { name: 'Load street map' }).click();
   await expect(page.locator('.coverage-map.leaflet-container')).toBeVisible();
   await expect(page.getByRole('link', { name: 'OpenStreetMap contributors' })).toBeVisible();
+  if (prefix) return; // Never edit a hosted city's settings as part of a smoke test.
   await page.getByRole('button', { name: 'Save coverage' }).click();
   await expect(page.getByText('Coverage saved for Hyderabad')).toBeVisible();
 });

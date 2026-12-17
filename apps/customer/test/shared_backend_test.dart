@@ -9,6 +9,15 @@ import 'package:onecare_partner/main.dart' as partner;
 
 void main() {
   final secret = Platform.environment['DEMO_PASSWORD'];
+  final prefix = Platform.environment['ONECARE_TEST_PREFIX'] ?? '';
+  final origin =
+      Platform.environment['ONECARE_TEST_API_URL'] ?? 'http://127.0.0.1:4100';
+  if (Uri.parse(origin).host != '127.0.0.1' &&
+      (prefix.isEmpty || !origin.startsWith('https://'))) {
+    throw StateError(
+      'Use separate test accounts and HTTPS outside the local demo',
+    );
+  }
   test(
     'the four app entry points share booking and dispatch state',
     () async {
@@ -19,12 +28,13 @@ void main() {
           employee.appWorkspace,
           admin.appWorkspace,
         ])
-          role: OnecareApi(
-            baseUrl: Platform.environment['ONECARE_TEST_API_URL'] ?? apiAddress,
-          ),
+          role: OnecareApi(baseUrl: origin),
       };
-      addTearDown(() {
+      addTearDown(() async {
         for (final client in clients.values) {
+          if (client.token != null) {
+            await client.request('/auth/logout', method: 'POST');
+          }
           client.close();
         }
       });
@@ -32,7 +42,7 @@ void main() {
       final users = <Workspace, Data>{};
       for (final entry in clients.entries) {
         users[entry.key] = await entry.value.login(
-          '${entry.key.role}@onecare.test',
+          '$prefix${entry.key.role}@onecare.test',
           secret!,
           entry.key,
         );
@@ -46,11 +56,14 @@ void main() {
       );
       for (final workerRole in [partner.appWorkspace, employee.appWorkspace]) {
         final worker = clients[workerRole]!;
+        const point = {'latitude': 17.4476, 'longitude': 78.3762};
+        await worker.request('/worker/location', method: 'POST', body: point);
         final item =
             await buyer.request(
                   '/bookings',
                   method: 'POST',
                   body: {
+                    'location': point,
                     'cityId': 'hyderabad',
                     'serviceId': 'ac-service',
                     'pin': '500032',
@@ -71,6 +84,15 @@ void main() {
         );
         expect((await worker.get(path))['id'], assigned['id']);
         final accepted = await worker.transition(assigned, 'accepted');
+        await worker.request('/worker/location', method: 'DELETE');
+        expect((await buyer.get('$path/tracking'))['location'], isNull);
+        await worker.request('$path/tracking', method: 'POST', body: point);
+        expect(
+          (await buyer.get('$path/tracking'))['location']['latitude'],
+          point['latitude'],
+        );
+        await worker.request('$path/tracking', method: 'DELETE');
+        expect((await buyer.get('$path/tracking'))['location'], isNull);
         final started = await worker.transition(accepted, 'in_progress');
         await worker.transition(started, 'completed');
         expect((await buyer.get(path))['status'], 'completed');
