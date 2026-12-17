@@ -8,6 +8,7 @@ import { nearbyAssignees, publishLocation, updateCoverage } from './coverage';
 import { transaction } from './database';
 import * as factors from './factors';
 import * as operations from './operations';
+import { market, order } from './market';
 import { startPayment, testWebhook } from './payments';
 import { Actor, audit, authenticate, bearer, city, email, hashPassword, id, name, openSession, password, phone, roles, validate, verifyPassword } from './security';
 import { UnauthorizedException } from '@nestjs/common';
@@ -118,6 +119,16 @@ export class ApiController {
 
   @Get('catalog/:city')
   catalog(@Param('city') cityId: string) { return operations.catalog(this.db, validate(city, cityId)); }
+
+  @Get('market/:city/:channel')
+  marketplace(@Param('city') cityId: string, @Param('channel') channel: string) {
+    return market(this.db, cityId, channel);
+  }
+
+  @Post('orders')
+  async checkout(@Req() req: Request, @Body() body: unknown) {
+    return order(this.db, await authenticate(this.db, req, 'customer'), body);
+  }
 
   @Get('bookings')
   async bookings(@Req() req: Request, @Query() query: unknown) {

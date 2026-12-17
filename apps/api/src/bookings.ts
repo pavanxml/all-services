@@ -18,7 +18,10 @@ const publicBooking = `b.id,b.reference,b.status,b.version,b.scheduled_at,b.crea
   b.address,b.pin,b.notes,b.latitude,b.longitude,b.city_id,c.name AS city_name,b.organization_id,o.name AS organization_name,
   b.customer_id,u.name AS customer_name,b.assigned_to,a.name AS assigned_name,b.service_id,s.name AS service_name,
   s.category_id,b.net_paise,b.tax_paise,b.net_paise+b.tax_paise AS total_paise,b.currency,
-  b.gst_bps, p.status AS payment_status, p.mode AS payment_mode`;
+  b.gst_bps, p.status AS payment_status, p.mode AS payment_mode,
+  (SELECT json_agg(json_build_object('name',l.name,'product',l.product_id,'variant',l.variant,
+    'quantity',l.quantity,'price',l.unit_paise) ORDER BY l.product_id,l.variant)
+    FROM order_lines l WHERE l.booking_id=b.id) AS order_lines`;
 const joins = `JOIN cities c ON c.id=b.city_id JOIN services s ON s.id=b.service_id
   JOIN users u ON u.id=b.customer_id LEFT JOIN users a ON a.id=b.assigned_to
   LEFT JOIN organizations o ON o.id=b.organization_id LEFT JOIN payments p ON p.booking_id=b.id`;
@@ -56,7 +59,7 @@ export async function bookings(db: Pool, actor: Actor, query: unknown) {
   return { items: rows.slice(0, 50), page: filter.page, hasMore: rows.length > 50 };
 }
 
-async function logStatus(db: PoolClient, actor: Actor, booking: { id: string; status: Status; version: number; city_id: string; reference: string; customer_id: string; assigned_to: string | null }) {
+export async function logStatus(db: PoolClient, actor: Actor, booking: { id: string; status: Status; version: number; city_id: string; reference: string; customer_id: string; assigned_to: string | null }) {
   // Serialize event sequence allocation so a committed cursor never skips a slower transaction.
   await db.query('SELECT pg_advisory_xact_lock(48162913)');
   await db.query('INSERT INTO booking_events (booking_id,actor_id,status,version) VALUES ($1,$2,$3,$4)',
@@ -160,6 +163,13 @@ export function changeBooking(pool: Pool, actor: Actor, bookingId: string, body:
     );
     if (['cancelled','completed'].includes(updated.status)) {
       await db.query('DELETE FROM visit_locations WHERE booking_id=$1', [booking.id]);
+    }
+    if (updated.status === 'cancelled' && booking.order_lines) {
+      for (const line of booking.order_lines) {
+        await db.query(`UPDATE market_stock SET available=available+$4
+          WHERE city_id=$1 AND product_id=$2 AND variant=$3`,
+          [booking.city_id,line.product,line.variant,line.quantity]);
+      }
     }
     await logStatus(db, actor, updated);
     return visibleBooking(db, actor, booking.id);

@@ -221,6 +221,45 @@ test('city coverage and fresh worker radius are enforced by both search and assi
   assert.equal((await pool.query('SELECT 1 FROM visit_locations')).rowCount, 0);
 });
 
+test('multi-city services, fashion sizes and food orders use scoped transactional inventory', async () => {
+  for (const city of ['hyderabad','pune','bengaluru']) {
+    assert.equal((await api('/catalog/'+city,200)).length,51);
+    for (const kind of ['shop','food']) assert.equal((await api('/market/'+city+'/'+kind,200)).length,9);
+  }
+  const line = { product:'kurta',variant:'M',quantity:2 };
+  const draft = { channel:'shop',cityId:'hyderabad',pin:'500032',address:'Pilot street, Hyderabad',
+    expectedTotal:179800,lines:[line],idempotencyKey:randomUUID() };
+  const checkout = (body:unknown, code:number, role='customer') => api('/orders',code,{role,method:'POST',body});
+  const stock = async () => (await pool.query("SELECT available FROM market_stock WHERE city_id='hyderabad' AND product_id='kurta' AND variant='M'")).rows[0].available;
+  await checkout(draft,403,'partner');
+  await checkout({...draft,expectedTotal:1},409);
+  await checkout({...draft,lines:[line,line]},400);
+  await checkout({...draft,lines:[{...line,quantity:-1}]},400);
+  await checkout({...draft,lines:[{...line,variant:'XXXL'}]},409);
+  await checkout({...draft,lines:[line,{product:'pizza',variant:'8 inch',quantity:1}]},409);
+  await checkout({...draft,location:{latitude:30,longitude:70}},400);
+  await checkout({...draft,pin:'411001'},400);
+  assert.equal(await stock(),20);
+  const [a,b] = await Promise.all([checkout(draft,201),checkout(draft,201)]);
+  assert.equal(a.id,b.id);
+  assert.equal(a.total_paise,draft.expectedTotal);
+  assert.equal(a.order_lines[0].quantity,2);
+  assert.equal(await stock(),18);
+  await api('/bookings/'+a.id,404,{role:'other'});
+  await checkout({...draft,address:'Changed address'},409);
+  await api('/bookings/'+a.id+'/status',200,{role:'customer',method:'PATCH',body:{status:'cancelled',version:1}});
+  await api('/bookings/'+a.id+'/status',409,{role:'customer',method:'PATCH',body:{status:'cancelled',version:1}});
+  assert.equal(await stock(),20);
+  await pool.query("UPDATE market_stock SET available=1 WHERE city_id='hyderabad' AND product_id='kurta' AND variant='M'");
+  await checkout({...draft,idempotencyKey:randomUUID()},409);
+  assert.equal(await stock(),1);
+  const meal = await checkout({...draft,idempotencyKey:randomUUID(),channel:'food',expectedTotal:11900,
+    lines:[{product:'dosa',variant:'1 piece',quantity:1}]},201);
+  assert.equal(meal.category_id,'food');
+  assert.equal(meal.tax_paise+meal.net_paise,11900);
+  assert.equal(meal.order_lines[0].name,'Masala dosa');
+});
+
 test('checkout requires UPI and only a matching signed capture can settle once', async (t) => {
   const customer = await api('/me', 200, { role: 'customer' });
   const other = await api('/me', 200, { role: 'other' });
